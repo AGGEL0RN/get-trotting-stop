@@ -26,12 +26,14 @@ The executable is written to `target/release/`.
 
 ## Platform support and limitations
 
-GTS currently targets Windows x64 and Linux x64. The application provides CPU identification and read-only monitoring. Available measurements depend on the operating system, kernel, hardware and exposed sensor interfaces.
+GTS currently targets Windows x64 and Linux x64. The application provides CPU identification and monitoring. Linux can also change the minimum and maximum CPU frequency limits when a writable CPUFreq policy is exposed. Available measurements and controls depend on the operating system, kernel, hardware and exposed interfaces.
 
 The current profile system saves and restores the monitoring refresh interval. It does not yet apply CPU frequency, voltage or power-limit settings.
 
-CPU frequency/voltage control is not implemented. GTS does not write MSRs, change voltage, set CPU frequency, modify power limits or install a kernel driver. Do not treat the disabled CPU Control page as an active hardware-control feature.
+Linux CPU frequency limit control uses the kernel CPUFreq policy files for CPU 0's policy (typically shared by the CPUs in that policy). It validates requested values against the hardware-reported minimum and maximum. Writing these files normally requires root privileges. If a write fails, GTS attempts to restore the previous limits.
+
+Windows CPU frequency control is not implemented yet. Voltage control and power-limit control are not implemented on either platform. GTS does not write MSRs or install a kernel driver.
 
 Windows CPU temperature and Windows physical package/core mapping are not currently provided by the built-in backend. Linux temperature and frequency availability depend on the active kernel driver and sysfs/hwmon interfaces.
 
-The executable is an application, not a hardware driver. No administrator privileges are required for its current read-only functionality.
+The executable is an application, not a hardware driver. Read-only monitoring does not require administrator privileges. Applying Linux CPUFreq limits normally requires root privileges; without them, GTS displays the system permission error.
