@@ -40,6 +40,7 @@ pub enum MetricSource {
     ProcStat,
     WindowsSystemTimes,
     WindowsPowerInformation,
+    WindowsPerformanceCounter,
 }
 
 #[derive(Debug, Clone, Default)]
