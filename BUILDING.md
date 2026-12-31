@@ -1,41 +1,37 @@
 # Building Get Trotting Stop
 
-## Portable Windows executable
+## Supported release builds
 
-The repository includes a GitHub Actions workflow at
-`.github/workflows/build.yml`.
+GitHub Actions builds GTS for Windows x64 and Linux x64.
 
-1. Push the repository to GitHub.
-2. Open **Actions → Build GTS**.
-3. Select **Run workflow**, or push to `main`/`master`.
-4. When the workflow finishes, download the
-   `get-trotting-stop-windows-x64` artifact.
+1. Open **Actions → Build GTS**.
+2. Select **Run workflow**.
+3. Choose the source branch or tag and the application version.
+4. Leave **Publish GitHub Release** disabled when you only want to validate builds.
+5. Download the Windows and Linux artifacts after the workflow completes.
 
-The artifact contains `get-trotting-stop.exe` and a portable ZIP package.
-Rust and Cargo are needed only on the build runner, not on the user's PC.
+A GitHub Release is published only when the explicit publish option is enabled for a manual run, or when a version tag is pushed. Rust and Cargo are required on the build runner, not on end-user systems.
 
-## Build locally (optional)
+## Build locally
 
-Install Rust, then run:
+Install the stable Rust toolchain, then run:
 
-```powershell
+```bash
 cargo check
+cargo test
 cargo build --release
 ```
 
-The Windows executable is written to:
+The executable is written to `target/release/`.
 
-```text
-target\release\get-trotting-stop.exe
-```
+## Platform support and limitations
 
-## Important
+GTS currently targets Windows x64 and Linux x64. The application provides CPU identification and read-only monitoring. Available measurements depend on the operating system, kernel, hardware and exposed sensor interfaces.
 
-This scaffold currently builds the application shell only. It does not yet
-implement real CPU voltage/frequency control or a production hardware driver.
-The executable is not a driver and should not require administrator privileges
-for its current placeholder UI.
+The current profile system saves and restores the monitoring refresh interval. It does not yet apply CPU frequency, voltage or power-limit settings.
 
-The workflow currently targets Windows x64 and Linux x64. Windows 8.1 support
-needs a separately tested compatibility target and dependency/runtime review;
-it is not claimed by this initial workflow.
+CPU frequency/voltage control is not implemented. GTS does not write MSRs, change voltage, set CPU frequency, modify power limits or install a kernel driver. Do not treat the disabled CPU Control page as an active hardware-control feature.
+
+Windows CPU temperature and Windows physical package/core mapping are not currently provided by the built-in backend. Linux temperature and frequency availability depend on the active kernel driver and sysfs/hwmon interfaces.
+
+The executable is an application, not a hardware driver. No administrator privileges are required for its current read-only functionality.
