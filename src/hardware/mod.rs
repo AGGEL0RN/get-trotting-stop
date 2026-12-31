@@ -61,7 +61,12 @@ pub struct CpuCapabilities {
 
 #[derive(Debug, Clone, Default)]
 pub struct CoreSnapshot {
+    /// OS-visible logical processor index.
     pub logical_id: usize,
+    /// Physical package/socket identifier, when exposed by the OS.
+    pub package_id: Option<usize>,
+    /// Core identifier within the package, when exposed by the OS.
+    pub physical_core_id: Option<usize>,
     pub frequency_mhz: Option<u64>,
     pub load_percent: Option<f32>,
 }
