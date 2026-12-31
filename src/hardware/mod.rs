@@ -71,6 +71,14 @@ pub struct CoreSnapshot {
     pub load_percent: Option<f32>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrequencyLimits {
+    pub min_khz: u64,
+    pub max_khz: u64,
+    pub hardware_min_khz: u64,
+    pub hardware_max_khz: u64,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct CpuSnapshot {
     pub frequency_mhz: Option<u64>,
@@ -113,4 +121,8 @@ pub trait HardwareBackend: Send + Sync {
     fn detect_cpu(&self) -> Result<CpuInfo, HardwareError>;
     fn capabilities(&self) -> Result<CpuCapabilities, HardwareError>;
     fn read_snapshot(&self) -> Result<CpuSnapshot, HardwareError>;
+    /// Read current and hardware-supported CPU frequency limits, in kHz.
+    fn read_frequency_limits(&self) -> Result<Option<FrequencyLimits>, HardwareError>;
+    /// Apply validated min/max frequency limits. Backends must reject unsupported writes.
+    fn set_frequency_limits(&self, min_khz: u64, max_khz: u64) -> Result<(), HardwareError>;
 }
