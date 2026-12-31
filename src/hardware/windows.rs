@@ -51,6 +51,13 @@ impl PdhState {
 }
 impl Drop for PdhState {fn drop(&mut self){if !self.query.is_null(){unsafe{PdhCloseQuery(self.query);}}}}
 
+fn cpuid_base_frequency_mhz()->u64 {
+    // CPUID leaf 0x16 EAX reports base frequency in MHz when the CPU supports it.
+    unsafe {
+        let max_leaf = std::arch::x86_64::__cpuid(0).eax;
+        if max_leaf >= 0x16 { u64::from(std::arch::x86_64::__cpuid(0x16).eax) } else { 0 }
+    }
+}
 pub struct WindowsBackend { previous_times:Mutex<Option<SystemTimes>>,pdH:Mutex<PdhState> }
 impl WindowsBackend {
  pub fn new()->Self{Self{previous_times:Mutex::new(None),pdH:Mutex::new(PdhState::new())}}
@@ -85,9 +92,10 @@ impl HardwareBackend for WindowsBackend{
  fn capabilities(&self)->Result<CpuCapabilities,HardwareError>{Ok(CpuCapabilities{load_read:true,frequency_read:true,per_core_frequency_read:true,..CpuCapabilities::default()})}
  fn read_snapshot(&self)->Result<CpuSnapshot,HardwareError>{
   let load=self.calculate_load(Self::read_system_times()?);
-  let (cores,max_mhz)=Self::read_processor_info().unwrap_or_default();
+  let (cores,_reported_max_mhz)=Self::read_processor_info().unwrap_or_default();
+  let base_mhz=cpuid_base_frequency_mhz();
   let percent=self.pdH.lock().unwrap_or_else(|p|p.into_inner()).read_percent();
-  let effective=percent.and_then(|p|(max_mhz>0).then_some((max_mhz as f64*p/100.0).round() as u64));
+  let effective=percent.and_then(|p|(base_mhz>0).then_some((base_mhz as f64*p/100.0).round() as u64));
   let reported=cores.iter().filter_map(|c|c.frequency_mhz).max();
   let frequency=effective.or(reported);
   let source=if effective.is_some(){Some(MetricSource::WindowsPerformanceCounter)}else if reported.is_some(){Some(MetricSource::WindowsPowerInformation)}else{None};
