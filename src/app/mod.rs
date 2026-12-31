@@ -16,6 +16,47 @@ struct AppProfile {
     refresh_interval_ms: u64,
 }
 
+impl AppProfile {
+    fn is_valid(&self) -> bool {
+        !self.name.trim().is_empty()
+            && [250, 500, 1000, 2000, 5000].contains(&self.refresh_interval_ms)
+    }
+}
+
+fn sanitize_profiles(profiles: Vec<AppProfile>) -> Vec<AppProfile> {
+    profiles.into_iter().filter(AppProfile::is_valid).collect()
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn profile_round_trip_preserves_settings() {
+        let profile = AppProfile {
+            name: "Balanced".to_string(),
+            refresh_interval_ms: 1000,
+        };
+        let encoded = serde_json::to_string(&profile).expect("profile should serialize");
+        let decoded: AppProfile = serde_json::from_str(&encoded).expect("profile should deserialize");
+        assert_eq!(decoded.name, profile.name);
+        assert_eq!(decoded.refresh_interval_ms, profile.refresh_interval_ms);
+        assert!(decoded.is_valid());
+    }
+
+    #[test]
+    fn invalid_profiles_are_filtered_out() {
+        let profiles = vec![
+            AppProfile { name: "Valid".to_string(), refresh_interval_ms: 500 },
+            AppProfile { name: "Invalid interval".to_string(), refresh_interval_ms: 0 },
+            AppProfile { name: "   ".to_string(), refresh_interval_ms: 1000 },
+        ];
+        let sanitized = sanitize_profiles(profiles);
+        assert_eq!(sanitized.len(), 1);
+        assert_eq!(sanitized[0].name, "Valid");
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     Home,
@@ -69,8 +110,10 @@ impl GtsApp {
 
         let profiles = storage.and_then(|s| s.get_string("gts_profiles"))
             .and_then(|json| serde_json::from_str::<Vec<AppProfile>>(&json).ok())
+            .map(sanitize_profiles)
             .unwrap_or_default();
-        let active_profile = storage.and_then(|s| s.get_string("gts_active_profile"));
+        let active_profile = storage.and_then(|s| s.get_string("gts_active_profile"))
+            .filter(|name| profiles.iter().any(|profile| &profile.name == name));
         let mut refresh_interval_ms = storage.and_then(|s| s.get_string("gts_refresh_interval_ms"))
             .and_then(|v| v.parse::<u64>().ok())
             .filter(|v| [250, 500, 1000, 2000, 5000].contains(v)).unwrap_or(1000);
