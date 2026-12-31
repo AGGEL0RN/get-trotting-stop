@@ -304,11 +304,11 @@ impl GtsApp {
                     ui.label(format!("Текущие ограничения ОС: {}–{} MHz", limits.min_khz / 1000, limits.max_khz / 1000));
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.label("Минимум (MHz):");
+                        ui.label("Минимум (kHz):");
                         ui.add(egui::DragValue::new(&mut self.control_min_khz).speed(100).clamp_range(limits.hardware_min_khz..=limits.hardware_max_khz).suffix(" kHz"));
                     });
                     ui.horizontal(|ui| {
-                        ui.label("Максимум (MHz):");
+                        ui.label("Максимум (kHz):");
                         ui.add(egui::DragValue::new(&mut self.control_max_khz).speed(100).clamp_range(limits.hardware_min_khz..=limits.hardware_max_khz).suffix(" kHz"));
                     });
                     if self.control_min_khz > self.control_max_khz {
