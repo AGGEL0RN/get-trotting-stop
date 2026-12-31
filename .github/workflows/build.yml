@@ -44,6 +44,8 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
+      - name: Run tests
+        run: cargo test --all-targets
       - name: Set application version from release tag
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
@@ -84,6 +86,8 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-gnu
+      - name: Run tests
+        run: cargo test --all-targets
       - name: Set application version from release tag
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         run: python .gts-tools/scripts/set_version.py "${{ inputs.release_version || github.ref_name }}"
