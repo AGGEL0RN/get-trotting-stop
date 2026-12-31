@@ -122,6 +122,7 @@ impl eframe::App for GtsApp {
 impl GtsApp {
     fn show_update_dialog(&mut self, ctx: &egui::Context, info: &UpdateInfo) {
         let mut open = true;
+        let mut dismiss = false;
         egui::Window::new("Доступно обновление Get Trotting Stop")
             .open(&mut open)
             .collapsible(false)
@@ -146,8 +147,8 @@ impl GtsApp {
                     ui.hyperlink_to("Скачать GTS для Linux x64", url);
                 }
                 ui.add_space(8.0);
-                if ui.button("Позже").clicked() { open = false; }
+                if ui.button("Позже").clicked() { dismiss = true; }
             });
-        if !open { self.update_dialog_dismissed = true; }
+        if !open || dismiss { self.update_dialog_dismissed = true; }
     }
 }
