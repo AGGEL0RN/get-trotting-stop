@@ -330,7 +330,7 @@ impl GtsApp {
 }
 
 impl Default for GtsApp {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self { Self::new(None) }
 }
 
 impl eframe::App for GtsApp {
