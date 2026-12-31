@@ -2,7 +2,7 @@
 
 Open-source Rust application for CPU identification and read-only monitoring on Windows and Linux.
 
-## Current status — 0.4.0 development
+## Current status — 0.1.4
 
 ### Monitoring
 
