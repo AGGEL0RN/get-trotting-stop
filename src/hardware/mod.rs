@@ -39,6 +39,7 @@ pub enum MetricSource {
     Hwmon,
     ProcStat,
     WindowsSystemTimes,
+    WindowsPowerInformation,
 }
 
 #[derive(Debug, Clone, Default)]
