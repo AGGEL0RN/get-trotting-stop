@@ -26,6 +26,7 @@ pub struct GtsApp {
     last_snapshot: Option<crate::hardware::CpuSnapshot>,
     last_error: Option<String>,
     last_sample_at: Instant,
+    refresh_interval_ms: u64,
     update_checker: UpdateChecker,
     update_dialog_dismissed: bool,
     page: Page,
@@ -62,6 +63,7 @@ impl GtsApp {
             last_error: None,
             // Force an initial sample; subsequent reads are limited to one per second.
             last_sample_at: Instant::now() - Duration::from_secs(1),
+            refresh_interval_ms: 1000,
             update_checker: UpdateChecker::new(),
             update_dialog_dismissed: false,
             page: Page::Home,
@@ -172,7 +174,7 @@ impl GtsApp {
             .map(|v| format!("{v:.1} °C")).unwrap_or_else(|| "Н/Д".into());
 
         ui.columns(3, |columns| {
-            Self::metric_card(&mut columns[0], "ЧАСТОТА CPU", frequency, "Источник зависит от ОС");
+            Self::metric_card(&mut columns[0], "ЧАСТОТА CPU", frequency, "Эффективная оценка, если доступна");
             Self::metric_card(&mut columns[1], "ЗАГРУЗКА CPU", load, "Общая загрузка процессора");
             Self::metric_card(&mut columns[2], "ТЕМПЕРАТУРА", temperature, "Если доступен датчик");
         });
@@ -214,7 +216,8 @@ impl GtsApp {
                 ui.label(match snapshot.frequency_source {
                     Some(MetricSource::CpuFreqHardware) => "Аппаратное значение CPUFreq",
                     Some(MetricSource::CpuFreqScaling) => "Scaling governor (может отличаться от мгновенной частоты)",
-                    Some(MetricSource::WindowsPowerInformation) => "Windows Power Information (значение, сообщаемое ОС)",
+                    Some(MetricSource::WindowsPowerInformation) => "Windows Power Information (частота, сообщаемая ОС)",
+                    Some(MetricSource::WindowsPerformanceCounter) => "Windows PDH (% Processor Performance), эффективная оценка",
                     _ => "Не определён",
                 });
                 ui.end_row();
@@ -271,11 +274,25 @@ impl GtsApp {
         ui.label("В будущем здесь можно будет создавать, сохранять и переключать профили CPU.");
     }
 
-    fn show_settings(&self, ui: &mut egui::Ui) {
+    fn show_settings(&mut self, ui: &mut egui::Ui) {
         Self::section_title(ui, "Настройки", "Параметры приложения Get Trotting Stop");
         ui.label(format!("Версия приложения: {}", env!("CARGO_PKG_VERSION")));
         ui.label(format!("Операционная система: {}", std::env::consts::OS));
-        ui.label("Интервал обновления показателей: 1 секунда");
+        ui.horizontal(|ui| {
+            ui.label("Интервал обновления показателей:");
+            egui::ComboBox::from_id_source("gts_refresh_interval")
+                .selected_text(match self.refresh_interval_ms {
+                    250 => "250 мс", 500 => "500 мс", 2000 => "2 секунды", 5000 => "5 секунд", _ => "1 секунда",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.refresh_interval_ms, 250, "250 мс");
+                    ui.selectable_value(&mut self.refresh_interval_ms, 500, "500 мс");
+                    ui.selectable_value(&mut self.refresh_interval_ms, 1000, "1 секунда");
+                    ui.selectable_value(&mut self.refresh_interval_ms, 2000, "2 секунды");
+                    ui.selectable_value(&mut self.refresh_interval_ms, 5000, "5 секунд");
+                });
+        });
+        ui.label("Настройка влияет на частоту опроса датчиков и обновления показаний.");
         ui.label("Режим: только чтение");
     }
 
@@ -318,13 +335,13 @@ impl Default for GtsApp {
 
 impl eframe::App for GtsApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        ctx.request_repaint_after(Duration::from_secs(1));
+        ctx.request_repaint_after(Duration::from_millis(self.refresh_interval_ms));
         self.update_checker.start(ctx);
         self.update_checker.poll();
 
         // egui may call update() many times per second (input, repaint, window events).
         // Sampling on every frame creates tiny CPU-time deltas and unstable load readings.
-        if self.last_sample_at.elapsed() >= Duration::from_secs(1) {
+        if self.last_sample_at.elapsed() >= Duration::from_millis(self.refresh_interval_ms) {
             self.last_sample_at = Instant::now();
             match self.backend.read_snapshot() {
                 Ok(snapshot) => { self.last_snapshot = Some(snapshot); self.last_error = None; }
