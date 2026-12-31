@@ -33,7 +33,7 @@ pub struct GtsApp {
 }
 
 impl GtsApp {
-    pub fn new() -> Self {
+    pub fn new(storage: Option<&dyn eframe::Storage>) -> Self {
         #[cfg(target_os = "windows")]
         let backend: Box<dyn HardwareBackend> = Box::new(WindowsBackend::new());
         #[cfg(target_os = "linux")]
@@ -63,7 +63,7 @@ impl GtsApp {
             last_error: None,
             // Force an initial sample; subsequent reads are limited to one per second.
             last_sample_at: Instant::now() - Duration::from_secs(1),
-            refresh_interval_ms: 1000,
+            refresh_interval_ms: storage.and_then(|s| s.get_string("gts_refresh_interval_ms")).and_then(|v| v.parse::<u64>().ok()).filter(|v| [250, 500, 1000, 2000, 5000].contains(v)).unwrap_or(1000),
             update_checker: UpdateChecker::new(),
             update_dialog_dismissed: false,
             page: Page::Home,
@@ -334,6 +334,10 @@ impl Default for GtsApp {
 }
 
 impl eframe::App for GtsApp {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        storage.set_string("gts_refresh_interval_ms", self.refresh_interval_ms.to_string());
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         ctx.request_repaint_after(Duration::from_millis(self.refresh_interval_ms));
         self.update_checker.start(ctx);
