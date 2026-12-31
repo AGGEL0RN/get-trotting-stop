@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use crate::hardware::{HardwareBackend, MetricSource};
@@ -25,6 +25,7 @@ pub struct GtsApp {
     logical_threads: usize,
     last_snapshot: Option<crate::hardware::CpuSnapshot>,
     last_error: Option<String>,
+    last_sample_at: Instant,
     update_checker: UpdateChecker,
     update_dialog_dismissed: bool,
     page: Page,
@@ -59,6 +60,8 @@ impl GtsApp {
             logical_threads,
             last_snapshot: None,
             last_error: None,
+            // Force an initial sample; subsequent reads are limited to one per second.
+            last_sample_at: Instant::now() - Duration::from_secs(1),
             update_checker: UpdateChecker::new(),
             update_dialog_dismissed: false,
             page: Page::Home,
@@ -318,9 +321,14 @@ impl eframe::App for GtsApp {
         self.update_checker.start(ctx);
         self.update_checker.poll();
 
-        match self.backend.read_snapshot() {
-            Ok(snapshot) => { self.last_snapshot = Some(snapshot); self.last_error = None; }
-            Err(error) => self.last_error = Some(error.to_string()),
+        // egui may call update() many times per second (input, repaint, window events).
+        // Sampling on every frame creates tiny CPU-time deltas and unstable load readings.
+        if self.last_sample_at.elapsed() >= Duration::from_secs(1) {
+            self.last_sample_at = Instant::now();
+            match self.backend.read_snapshot() {
+                Ok(snapshot) => { self.last_snapshot = Some(snapshot); self.last_error = None; }
+                Err(error) => self.last_error = Some(error.to_string()),
+            }
         }
 
         let mut visuals = egui::Visuals::dark();
