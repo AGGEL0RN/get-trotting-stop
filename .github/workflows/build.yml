@@ -4,9 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: "Версия релиза, например v0.2.0"
+        description: "Версия релиза, например v0.1.5"
         required: true
         default: "v0.1.5"
+        type: string
+      source_ref:
+        description: "Исходная ветка или тег. Для нового релиза оставь main; для пересборки старого выбери его тег."
+        required: true
+        default: "main"
         type: string
   push:
     branches: [main, master]
@@ -24,7 +29,7 @@ jobs:
       - name: Checkout release source
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_version || github.ref }}
+          ref: ${{ inputs.source_ref || github.ref }}
       - name: Checkout release metadata and version tool
         uses: actions/checkout@v4
         with:
