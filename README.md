@@ -8,6 +8,8 @@ Open-source Rust application for CPU identification and read-only monitoring on 
 
 - CPU vendor and processor brand detection.
 - Logical processor count detection.
+- Linux: physical package and core identifiers are read from CPU topology sysfs when exposed.
+- Windows: logical processor telemetry is available; physical package/core mapping is not yet implemented.
 - Windows: overall CPU utilization using `GetSystemTimes`.
 - Windows: per-logical-processor utilization using `NtQuerySystemInformation` processor performance counters.
 - Windows: effective CPU frequency estimate using the Processor Performance performance counter, with a reported-frequency fallback from Windows Power Information.
