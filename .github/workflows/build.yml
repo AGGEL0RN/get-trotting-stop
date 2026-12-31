@@ -21,8 +21,15 @@ jobs:
     name: Windows x64
     runs-on: windows-latest
     steps:
-      - name: Checkout
+      - name: Checkout release source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_version || github.ref }}
+      - name: Checkout release metadata and version tool
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: .gts-tools
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -30,7 +37,7 @@ jobs:
       - name: Set application version from release tag
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
-        run: python scripts/set_version.py "${{ inputs.release_version || github.ref_name }}"
+        run: python .gts-tools/scripts/set_version.py "${{ inputs.release_version || github.ref_name }}"
       - name: Build release executable
         run: cargo build --release --target x86_64-pc-windows-msvc
       - name: Stage portable package
@@ -62,7 +69,7 @@ jobs:
           targets: x86_64-unknown-linux-gnu
       - name: Set application version from release tag
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-        run: python scripts/set_version.py "${{ inputs.release_version || github.ref_name }}"
+        run: python .gts-tools/scripts/set_version.py "${{ inputs.release_version || github.ref_name }}"
       - name: Build release binary
         run: cargo build --release --target x86_64-unknown-linux-gnu
       - name: Stage portable package
@@ -97,6 +104,6 @@ jobs:
           tag_name: ${{ inputs.release_version || github.ref_name }}
           target_commitish: ${{ github.sha }}
           name: Get Trotting Stop ${{ inputs.release_version || github.ref_name }}
-          body_path: release-notes/${{ inputs.release_version || github.ref_name }}.md
+          body_path: .gts-tools/release-notes/${{ inputs.release_version || github.ref_name }}.md
           files: release-assets/**/*
           fail_on_unmatched_files: true
