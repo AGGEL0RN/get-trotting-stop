@@ -13,6 +13,11 @@ on:
         required: true
         default: "main"
         type: string
+      publish_release:
+        description: "Опубликовать GitHub Release после успешной сборки (по умолчанию выключено)"
+        required: true
+        default: false
+        type: boolean
   push:
     branches: [main, master]
     tags: ["v*"]
@@ -100,7 +105,7 @@ jobs:
 
   publish_release:
     name: Publish GitHub Release
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
     needs: [windows, linux]
     runs-on: ubuntu-latest
     permissions:
