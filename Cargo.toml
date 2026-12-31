@@ -1,6 +1,6 @@
 [package]
 name = "get-trotting-stop"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 authors = ["Get Trotting Stop Contributors"]
 description = "Cross-platform CPU monitoring and control utility"
