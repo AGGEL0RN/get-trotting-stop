@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use crate::cpu::detection::detect_cpu;
 use crate::hardware::{
     CoreSnapshot, CpuCapabilities, CpuInfo, CpuSnapshot, HardwareBackend, HardwareError,
-    MetricSource, Platform,
+    FrequencyLimits, MetricSource, Platform,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -95,6 +95,39 @@ impl LinuxBackend {
         Some((package, core))
     }
 
+    fn read_frequency_limits_from_sysfs() -> Result<Option<FrequencyLimits>, HardwareError> {
+        let base = Path::new("/sys/devices/system/cpu/cpu0/cpufreq");
+        let read_khz = |name: &str| -> Result<Option<u64>, HardwareError> {
+            let path = base.join(name);
+            match fs::read_to_string(&path) {
+                Ok(value) => value.trim().parse::<u64>().map(Some)
+                    .map_err(|error| HardwareError::ReadError(format!("{}: {error}", path.display()))),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => Err(HardwareError::PermissionDenied),
+                Err(error) => Err(HardwareError::ReadError(format!("{}: {error}", path.display()))),
+            }
+        };
+        let (Some(hardware_min_khz), Some(hardware_max_khz), Some(min_khz), Some(max_khz)) = (
+            read_khz("cpuinfo_min_freq")?, read_khz("cpuinfo_max_freq")?,
+            read_khz("scaling_min_freq")?, read_khz("scaling_max_freq")?
+        ) else { return Ok(None); };
+        if hardware_min_khz == 0 || hardware_max_khz < hardware_min_khz ||
+            min_khz < hardware_min_khz || max_khz > hardware_max_khz || min_khz > max_khz {
+            return Err(HardwareError::ReadError("Invalid frequency limits reported by cpufreq".into()));
+        }
+        Ok(Some(FrequencyLimits { min_khz, max_khz, hardware_min_khz, hardware_max_khz }))
+    }
+
+    fn write_limit(path: &Path, value: u64) -> Result<(), HardwareError> {
+        fs::write(path, value.to_string()).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::PermissionDenied {
+                HardwareError::PermissionDenied
+            } else {
+                HardwareError::WriteError(format!("{}: {error}", path.display()))
+            }
+        })
+    }
+
     fn read_cpu_temperature() -> Result<Option<f32>, HardwareError> {
         let root = Path::new("/sys/class/hwmon");
         let entries = match fs::read_dir(root) {
@@ -147,6 +180,49 @@ impl HardwareBackend for LinuxBackend {
             temperature_read, power_limit_read: false, power_limit_control: false, per_core_control: false,
             load_read, per_core_frequency_read, per_core_load_read: load_read, frequency_limits_read,
         })
+    }
+
+    fn read_frequency_limits(&self) -> Result<Option<FrequencyLimits>, HardwareError> {
+        Self::read_frequency_limits_from_sysfs()
+    }
+
+    fn set_frequency_limits(&self, min_khz: u64, max_khz: u64) -> Result<(), HardwareError> {
+        let Some(current) = Self::read_frequency_limits_from_sysfs()? else {
+            return Err(HardwareError::Unsupported);
+        };
+        if min_khz < current.hardware_min_khz || max_khz > current.hardware_max_khz ||
+            min_khz > max_khz || min_khz == 0 {
+            return Err(HardwareError::WriteError(format!(
+                "Requested range {min_khz}..{max_khz} kHz is outside supported limits {}..{} kHz",
+                current.hardware_min_khz, current.hardware_max_khz
+            )));
+        }
+
+        let base = Path::new("/sys/devices/system/cpu/cpu0/cpufreq");
+        let min_path = base.join("scaling_min_freq");
+        let max_path = base.join("scaling_max_freq");
+        let first = if min_khz > current.max_khz {
+            Self::write_limit(&max_path, max_khz)?;
+            Self::write_limit(&min_path, min_khz)
+        } else if max_khz < current.min_khz {
+            Self::write_limit(&min_path, min_khz)?;
+            Self::write_limit(&max_path, max_khz)
+        } else {
+            Self::write_limit(&min_path, min_khz)?;
+            Self::write_limit(&max_path, max_khz)
+        };
+
+        if let Err(error) = first {
+            let restore_min = Self::write_limit(&min_path, current.min_khz);
+            let restore_max = Self::write_limit(&max_path, current.max_khz);
+            if restore_min.is_err() || restore_max.is_err() {
+                return Err(HardwareError::WriteError(format!(
+                    "{error}; additionally failed to restore previous CPU frequency limits"
+                )));
+            }
+            return Err(error);
+        }
+        Ok(())
     }
 
     fn read_snapshot(&self) -> Result<CpuSnapshot, HardwareError> {
