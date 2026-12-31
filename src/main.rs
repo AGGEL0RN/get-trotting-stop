@@ -3,12 +3,13 @@ mod cpu;
 mod hardware;
 mod safety;
 mod settings;
+mod update;
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions::default();
     eframe::run_native(
         "Get Trotting Stop",
         options,
-        Box::new(|_cc| Box::new(app::GtsApp::default())),
+        Box::new(|_cc| Box::new(app::GtsApp::new())),
     )
 }

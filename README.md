@@ -1,40 +1,41 @@
 # Get Trotting Stop (GTS)
 
-Cross-platform Rust project for CPU monitoring and, where explicitly supported,
-hardware configuration.
+Open-source Rust application for CPU identification, monitoring and future hardware management on Windows and Linux.
 
-## Project status
+## Current status — 0.2.0
 
-This repository is an early architecture scaffold. It does **not** currently
-provide real voltage/frequency writes or a production kernel driver. Reported
-capabilities must come from a concrete backend and must never be inferred from
-CPU model alone.
+GTS 0.2 adds a read-only Hardware Abstraction Layer:
 
-## Build
+- CPU vendor, brand string and visible logical processor count.
+- Linux: CPU frequency through CPUFreq sysfs where exposed, per-logical-CPU frequency readings, utilization from `/proc/stat`, and CPU temperatures from recognized hwmon drivers.
+- Windows: system-wide CPU utilization using the documented `GetSystemTimes` API.
+- Metric-source metadata distinguishes hardware-reported CPUFreq values from scaling-governor values.
+- Capability reporting distinguishes monitoring support from hardware control.
+
+## Limitations
+
+- This version is monitoring-only. It does not write MSRs, change voltage, set CPU frequency, change power limits, or install a kernel driver.
+- Windows CPU frequency and temperature are not reported yet.
+- Linux metrics depend on the active kernel driver and exposed sysfs/hwmon interfaces. `scaling_cur_freq` is a scaling-driver value and may not equal instantaneous hardware frequency.
+- CPU temperature is reported only when a recognized CPU hwmon driver is available.
+- The first utilization sample initializes counters; a percentage appears after the next refresh interval.
+
+## Build and test
+
+Requirements: Rust toolchain with Cargo.
 
 ```bash
-cargo check
+cargo build --release
 cargo test
-cargo run
 ```
 
-## Current scope
+See [BUILDING.md](BUILDING.md).
 
-- Common hardware abstraction layer (HAL).
-- CPU vendor/brand detection through CPUID.
-- Platform backend selection.
-- Linux read-only CPUFreq snapshot scaffold.
-- Windows backend scaffold.
-- Explicit capability reporting and safety policy types.
+## Roadmap
 
-Hardware control is intentionally unavailable until a backend has a documented,
-validated interface, permission model, and rollback behavior.
+1. Read-only HAL and monitoring (0.2).
+2. Better CPU topology and platform capability detection.
+3. Read-only power/thermal telemetry where supported.
+4. Separately reviewed, capability-gated control backends with state capture, validation, timeouts and rollback.
 
-## Supported targets
-
-The code is designed for Windows and Linux on x86/x86_64. Actual sensor and
-control availability depends on the CPU, firmware, motherboard, OS, and drivers.
-
-## Prebuilt executable
-
-A GitHub Actions workflow is provided in `.github/workflows/build.yml`. After pushing the repository to GitHub, run **Actions → Build GTS** and download the Windows x64 artifact. See [BUILDING.md](BUILDING.md).
+Features are not advertised as supported until implemented and verified.

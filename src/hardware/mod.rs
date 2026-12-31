@@ -30,6 +30,17 @@ pub enum Platform {
     Linux,
 }
 
+/// Describes where a measurement came from. It prevents the GUI from
+/// presenting an OS-requested frequency as a guaranteed hardware measurement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetricSource {
+    CpuFreqHardware,
+    CpuFreqScaling,
+    Hwmon,
+    ProcStat,
+    WindowsSystemTimes,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct CpuCapabilities {
     pub frequency_read: bool,
@@ -40,6 +51,17 @@ pub struct CpuCapabilities {
     pub power_limit_read: bool,
     pub power_limit_control: bool,
     pub per_core_control: bool,
+    pub load_read: bool,
+    pub per_core_frequency_read: bool,
+    pub per_core_load_read: bool,
+    pub frequency_limits_read: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CoreSnapshot {
+    pub logical_id: usize,
+    pub frequency_mhz: Option<u64>,
+    pub load_percent: Option<f32>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -48,6 +70,10 @@ pub struct CpuSnapshot {
     pub voltage_v: Option<f32>,
     pub temperature_c: Option<f32>,
     pub load_percent: Option<f32>,
+    pub cores: Vec<CoreSnapshot>,
+    pub frequency_source: Option<MetricSource>,
+    pub temperature_source: Option<MetricSource>,
+    pub load_source: Option<MetricSource>,
 }
 
 #[derive(Debug)]
@@ -73,8 +99,8 @@ impl fmt::Display for HardwareError {
 
 impl std::error::Error for HardwareError {}
 
-/// Read-only common interface for the first HAL milestone.
-/// Control methods will be introduced with transactional rollback semantics.
+/// Read-only HAL for GTS 0.2. Hardware writes are deliberately not exposed
+/// until capability checks and transactional rollback are implemented.
 pub trait HardwareBackend: Send + Sync {
     fn platform(&self) -> Platform;
     fn detect_cpu(&self) -> Result<CpuInfo, HardwareError>;
