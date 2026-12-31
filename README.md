@@ -1,24 +1,30 @@
 # Get Trotting Stop (GTS)
 
-Open-source Rust application for CPU identification, monitoring and future hardware management on Windows and Linux.
+Open-source Rust application for CPU identification and read-only monitoring on Windows and Linux.
 
-## Current status — 0.2.0
+## Current status — 0.4.0 development
 
-GTS 0.2 adds a read-only Hardware Abstraction Layer:
+### Monitoring
 
-- CPU vendor, brand string and visible logical processor count.
-- Linux: CPU frequency through CPUFreq sysfs where exposed, per-logical-CPU frequency readings, utilization from `/proc/stat`, and CPU temperatures from recognized hwmon drivers.
-- Windows: system-wide CPU utilization using the documented `GetSystemTimes` API.
-- Metric-source metadata distinguishes hardware-reported CPUFreq values from scaling-governor values.
-- Capability reporting distinguishes monitoring support from hardware control.
+- CPU vendor and processor brand detection.
+- Logical processor count detection.
+- Windows: overall CPU utilization using `GetSystemTimes`.
+- Windows: per-logical-processor utilization using `NtQuerySystemInformation` processor performance counters.
+- Windows: effective CPU frequency estimate using the Processor Performance performance counter, with a reported-frequency fallback from Windows Power Information.
+- Linux: per-logical-processor utilization from `/proc/stat`.
+- Linux: CPU frequency through CPUFreq sysfs where exposed.
+- Linux: CPU temperature from recognized hwmon drivers.
+- Configurable monitoring refresh interval: 250 ms, 500 ms, 1, 2 or 5 seconds; the selected interval is saved between launches.
 
-## Limitations
+## Measurement notes and limitations
 
-- This version is monitoring-only. It does not write MSRs, change voltage, set CPU frequency, change power limits, or install a kernel driver.
-- Windows CPU frequency and temperature are not reported yet.
-- Linux metrics depend on the active kernel driver and exposed sysfs/hwmon interfaces. `scaling_cur_freq` is a scaling-driver value and may not equal instantaneous hardware frequency.
-- CPU temperature is reported only when a recognized CPU hwmon driver is available.
-- The first utilization sample initializes counters; a percentage appears after the next refresh interval.
+- Windows effective frequency is an estimate based on the Windows Processor Performance counter and a reference frequency. It is not a direct instantaneous hardware-register reading.
+- Windows per-logical-processor load is calculated from deltas between processor performance counter samples. The first sample establishes a baseline.
+- Windows CPU temperature is not currently reported by the built-in backend.
+- Linux `scaling_cur_freq` is a scaling-driver value and may differ from instantaneous hardware frequency. `cpuinfo_cur_freq` is preferred when available.
+- Linux temperature and frequency availability depend on the active kernel driver and exposed sysfs/hwmon interfaces.
+- GTS remains read-only. It does not write MSRs, change voltage, set CPU frequency, change power limits, or install a kernel driver.
+- Hardware control is intentionally not advertised until platform-specific mechanisms, capability checks, state capture, validation, timeouts and rollback are implemented.
 
 ## Build and test
 
@@ -33,9 +39,9 @@ See [BUILDING.md](BUILDING.md).
 
 ## Roadmap
 
-1. Read-only HAL and monitoring (0.2).
-2. Better CPU topology and platform capability detection.
-3. Read-only power/thermal telemetry where supported.
+1. Read-only monitoring and CPU identification.
+2. More complete CPU topology and capability detection.
+3. Read-only power and thermal telemetry where supported.
 4. Separately reviewed, capability-gated control backends with state capture, validation, timeouts and rollback.
 
 Features are not advertised as supported until implemented and verified.
