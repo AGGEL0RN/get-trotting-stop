@@ -2,7 +2,7 @@
 
 Open-source Rust application for CPU identification and read-only monitoring on Windows and Linux.
 
-## Current status — 0.1.4
+## Current status — 0.1.5
 
 ### Monitoring
 
@@ -17,6 +17,7 @@ Open-source Rust application for CPU identification and read-only monitoring on 
 - Linux: CPU frequency through CPUFreq sysfs where exposed.
 - Linux: CPU temperature from recognized hwmon drivers.
 - Configurable monitoring refresh interval: 250 ms, 500 ms, 1, 2 or 5 seconds; the selected interval is saved between launches.
+- Persistent user profiles for the currently supported monitoring setting (refresh interval), with create, apply and delete actions. The active profile is restored on startup.
 
 ## Measurement notes and limitations
 
