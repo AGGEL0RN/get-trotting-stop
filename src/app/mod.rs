@@ -37,6 +37,9 @@ pub struct GtsApp {
     profiles: Vec<AppProfile>,
     profile_name_input: String,
     active_profile: Option<String>,
+    control_min_khz: u64,
+    control_max_khz: u64,
+    control_status: Option<String>,
     update_checker: UpdateChecker,
     update_dialog_dismissed: bool,
     page: Page,
@@ -75,6 +78,8 @@ impl GtsApp {
             refresh_interval_ms = profile.refresh_interval_ms;
         }
 
+        let initial_limits = backend.read_frequency_limits().ok().flatten();
+
         Self {
             backend,
             cpu_name,
@@ -88,6 +93,9 @@ impl GtsApp {
             profiles,
             profile_name_input: String::new(),
             active_profile,
+            control_min_khz: initial_limits.map(|v| v.min_khz).unwrap_or(0),
+            control_max_khz: initial_limits.map(|v| v.max_khz).unwrap_or(0),
+            control_status: None,
             update_checker: UpdateChecker::new(),
             update_dialog_dismissed: false,
             page: Page::Home,
@@ -282,19 +290,53 @@ impl GtsApp {
         }
     }
 
-    fn show_cpu_control(&self, ui: &mut egui::Ui) {
-        Self::section_title(ui, "Управление CPU", "Настройки будут доступны после проверки аппаратных механизмов управления");
-        egui::Frame::group(ui.style())
-            .fill(egui::Color32::from_rgb(38, 34, 29))
-            .rounding(egui::Rounding::same(9.0))
-            .inner_margin(egui::Margin::same(16.0))
-            .show(ui, |ui| {
-                ui.colored_label(egui::Color32::from_rgb(230, 180, 100), "Функции управления пока отключены");
-                ui.label("GTS сейчас работает в режиме только чтения. Программа не изменяет частоты, напряжение или лимиты мощности.");
-                ui.label("Перед включением управления будут добавлены проверка поддержки CPU, сохранение исходных значений и безопасный откат.");
-            });
+    fn show_cpu_control(&mut self, ui: &mut egui::Ui) {
+        Self::section_title(ui, "Управление CPU", "Изменение доступных ограничений частоты через системный интерфейс");
+        match self.backend.read_frequency_limits() {
+            Ok(Some(limits)) => {
+                if self.control_min_khz == 0 || self.control_max_khz == 0 {
+                    self.control_min_khz = limits.min_khz;
+                    self.control_max_khz = limits.max_khz;
+                }
+                ui.group(|ui| {
+                    ui.strong("Ограничения частоты процессора");
+                    ui.label(format!("Поддерживаемый диапазон: {}–{} MHz", limits.hardware_min_khz / 1000, limits.hardware_max_khz / 1000));
+                    ui.label(format!("Текущие ограничения ОС: {}–{} MHz", limits.min_khz / 1000, limits.max_khz / 1000));
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Минимум (MHz):");
+                        ui.add(egui::DragValue::new(&mut self.control_min_khz).speed(100).clamp_range(limits.hardware_min_khz..=limits.hardware_max_khz).suffix(" kHz"));
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Максимум (MHz):");
+                        ui.add(egui::DragValue::new(&mut self.control_max_khz).speed(100).clamp_range(limits.hardware_min_khz..=limits.hardware_max_khz).suffix(" kHz"));
+                    });
+                    if self.control_min_khz > self.control_max_khz {
+                        ui.colored_label(egui::Color32::LIGHT_RED, "Минимальная частота не может быть выше максимальной.");
+                    }
+                    if ui.button("Применить ограничения").clicked() {
+                        self.control_status = Some(match self.backend.set_frequency_limits(self.control_min_khz, self.control_max_khz) {
+                            Ok(()) => "Ограничения частоты успешно переданы системному интерфейсу.".to_string(),
+                            Err(error) => format!("Не удалось применить настройки: {error}"),
+                        });
+                    }
+                });
+                ui.label("Изменения затрагивают системный профиль cpufreq и могут требовать прав администратора/root. Доступность зависит от драйвера и режима управления частотой.");
+            }
+            Ok(None) => {
+                ui.colored_label(egui::Color32::from_rgb(230, 180, 100), "Управление частотой недоступно на этой системе");
+                ui.label("ОС или драйвер не предоставляют совместимый интерфейс для чтения и изменения минимальной/максимальной частоты.");
+            }
+            Err(error) => {
+                ui.colored_label(egui::Color32::LIGHT_RED, format!("Не удалось проверить управление CPU: {error}"));
+            }
+        }
+        if let Some(status) = &self.control_status {
+            ui.add_space(8.0);
+            ui.label(status);
+        }
         ui.add_space(12.0);
-        ui.add_enabled(false, egui::Slider::new(&mut 0.0_f32, 0.0..=100.0).text("Пример настройки — недоступно"));
+        ui.label("Напряжение и лимиты мощности пока не изменяются. GTS не выполняет разгон и не записывает значения в MSR.");
     }
 
     fn show_profiles(&mut self, ui: &mut egui::Ui) {
