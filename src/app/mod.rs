@@ -231,14 +231,19 @@ impl GtsApp {
 
             if !snapshot.cores.is_empty() {
                 ui.add_space(20.0);
-                ui.heading("Логические процессоры");
-                egui::Grid::new("gts_core_grid").striped(true).min_col_width(90.0).show(ui, |ui| {
+                ui.heading("Топология и логические процессоры");
+                ui.label("Физические идентификаторы отображаются, если их предоставляет операционная система.");
+                egui::Grid::new("gts_core_grid").striped(true).min_col_width(75.0).show(ui, |ui| {
                     ui.strong("Поток");
+                    ui.strong("Пакет");
+                    ui.strong("Физическое ядро");
                     ui.strong("Частота");
                     ui.strong("Загрузка");
                     ui.end_row();
                     for core in &snapshot.cores {
                         ui.label(format!("CPU {}", core.logical_id));
+                        ui.label(core.package_id.map(|v| v.to_string()).unwrap_or_else(|| "Н/Д".into()));
+                        ui.label(core.physical_core_id.map(|v| v.to_string()).unwrap_or_else(|| "Н/Д".into()));
                         ui.label(core.frequency_mhz.map(|v| format!("{v} MHz")).unwrap_or_else(|| "Н/Д".into()));
                         ui.label(core.load_percent.map(|v| format!("{v:.1}%")).unwrap_or_else(|| "Сбор…".into()));
                         ui.end_row();
