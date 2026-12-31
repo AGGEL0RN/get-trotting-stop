@@ -1,5 +1,7 @@
 use std::mem::size_of;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
+use std::thread;
+use std::time::Duration;
 use crate::cpu::detection::detect_cpu;
 use crate::hardware::{CoreSnapshot,CpuCapabilities,CpuInfo,CpuSnapshot,HardwareBackend,HardwareError,MetricSource,Platform};
 
@@ -15,6 +17,8 @@ struct ProcessorPowerInformation { number:u32,max_mhz:u32,current_mhz:u32,mhz_li
 #[link(name="kernel32")] extern "system" {
  fn GetSystemTimes(idle:*mut FileTime,kernel:*mut FileTime,user:*mut FileTime)->i32;
  fn GetActiveProcessorCount(group:u16)->u32;
+ fn QueryPerformanceCounter(value:*mut i64)->i32;
+ fn QueryPerformanceFrequency(value:*mut i64)->i32;
 }
 #[link(name="powrprof")] extern "system" {
  fn CallNtPowerInformation(level:u32,input:*const std::ffi::c_void,input_len:u32,output:*mut std::ffi::c_void,output_len:u32)->i32;
@@ -52,11 +56,31 @@ impl PdhState {
 impl Drop for PdhState {fn drop(&mut self){if !self.query.is_null(){unsafe{PdhCloseQuery(self.query);}}}}
 
 fn cpuid_base_frequency_mhz()->u64 {
-    // CPUID leaf 0x16 EAX reports base frequency in MHz when the CPU supports it.
-    unsafe {
+    static BASE_MHZ: OnceLock<u64> = OnceLock::new();
+    *BASE_MHZ.get_or_init(|| unsafe {
         let max_leaf = std::arch::x86_64::__cpuid(0).eax;
-        if max_leaf >= 0x16 { u64::from(std::arch::x86_64::__cpuid(0x16).eax) } else { 0 }
-    }
+        if max_leaf >= 0x16 {
+            let leaf = std::arch::x86_64::__cpuid(0x16);
+            if leaf.eax > 0 { return u64::from(leaf.eax); }
+        }
+        // Older Intel CPUs (including some Haswell models) lack CPUID leaf 0x16.
+        // On invariant-TSC CPUs, calibrate the reference clock against QPC once.
+        let ext_max = std::arch::x86_64::__cpuid(0x8000_0000).eax;
+        if ext_max < 0x8000_0007 { return 0; }
+        if (std::arch::x86_64::__cpuid(0x8000_0007).edx & (1 << 8)) == 0 { return 0; }
+        let mut qpc_frequency = 0_i64;
+        let mut qpc_before = 0_i64;
+        let mut qpc_after = 0_i64;
+        if QueryPerformanceFrequency(&mut qpc_frequency) == 0 || qpc_frequency <= 0 { return 0; }
+        if QueryPerformanceCounter(&mut qpc_before) == 0 { return 0; }
+        let tsc_before = std::arch::x86_64::_rdtsc();
+        thread::sleep(Duration::from_millis(180));
+        let tsc_after = std::arch::x86_64::_rdtsc();
+        if QueryPerformanceCounter(&mut qpc_after) == 0 || qpc_after <= qpc_before { return 0; }
+        let elapsed_seconds = (qpc_after - qpc_before) as f64 / qpc_frequency as f64;
+        let mhz = (tsc_after - tsc_before) as f64 / elapsed_seconds / 1_000_000.0;
+        if mhz.is_finite() && (100.0..=10_000.0).contains(&mhz) { mhz.round() as u64 } else { 0 }
+    })
 }
 pub struct WindowsBackend { previous_times:Mutex<Option<SystemTimes>>,pdH:Mutex<PdhState> }
 impl WindowsBackend {
