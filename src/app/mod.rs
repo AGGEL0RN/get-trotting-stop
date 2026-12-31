@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use eframe::egui;
+use serde::{Deserialize, Serialize};
 use crate::hardware::{HardwareBackend, MetricSource};
 use crate::update::{UpdateChecker, UpdateInfo};
 
@@ -8,6 +9,12 @@ use crate::update::{UpdateChecker, UpdateInfo};
 use crate::hardware::windows::WindowsBackend;
 #[cfg(target_os = "linux")]
 use crate::hardware::linux::LinuxBackend;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct AppProfile {
+    name: String,
+    refresh_interval_ms: u64,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -27,6 +34,9 @@ pub struct GtsApp {
     last_error: Option<String>,
     last_sample_at: Instant,
     refresh_interval_ms: u64,
+    profiles: Vec<AppProfile>,
+    profile_name_input: String,
+    active_profile: Option<String>,
     update_checker: UpdateChecker,
     update_dialog_dismissed: bool,
     page: Page,
@@ -54,6 +64,17 @@ impl GtsApp {
             Err(_) => ("Не удалось определить CPU".to_string(), "Unknown".to_string(), 0),
         };
 
+        let profiles = storage.and_then(|s| s.get_string("gts_profiles"))
+            .and_then(|json| serde_json::from_str::<Vec<AppProfile>>(&json).ok())
+            .unwrap_or_default();
+        let active_profile = storage.and_then(|s| s.get_string("gts_active_profile"));
+        let mut refresh_interval_ms = storage.and_then(|s| s.get_string("gts_refresh_interval_ms"))
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|v| [250, 500, 1000, 2000, 5000].contains(v)).unwrap_or(1000);
+        if let Some(profile) = active_profile.as_ref().and_then(|name| profiles.iter().find(|p| &p.name == name)) {
+            refresh_interval_ms = profile.refresh_interval_ms;
+        }
+
         Self {
             backend,
             cpu_name,
@@ -63,7 +84,10 @@ impl GtsApp {
             last_error: None,
             // Force an initial sample; subsequent reads are limited to one per second.
             last_sample_at: Instant::now() - Duration::from_secs(1),
-            refresh_interval_ms: storage.and_then(|s| s.get_string("gts_refresh_interval_ms")).and_then(|v| v.parse::<u64>().ok()).filter(|v| [250, 500, 1000, 2000, 5000].contains(v)).unwrap_or(1000),
+            refresh_interval_ms,
+            profiles,
+            profile_name_input: String::new(),
+            active_profile,
             update_checker: UpdateChecker::new(),
             update_dialog_dismissed: false,
             page: Page::Home,
@@ -273,10 +297,61 @@ impl GtsApp {
         ui.add_enabled(false, egui::Slider::new(&mut 0.0_f32, 0.0..=100.0).text("Пример настройки — недоступно"));
     }
 
-    fn show_profiles(&self, ui: &mut egui::Ui) {
-        Self::section_title(ui, "Профили", "Сохранённые конфигурации производительности");
-        ui.label("Система профилей ещё не реализована.");
-        ui.label("В будущем здесь можно будет создавать, сохранять и переключать профили CPU.");
+    fn show_profiles(&mut self, ui: &mut egui::Ui) {
+        Self::section_title(ui, "Профили", "Сохранение и переключение доступных настроек GTS");
+        ui.label("Пока профили сохраняют интервал мониторинга. Настройки частоты CPU не включены: аппаратное управление ещё не реализовано.");
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.label("Название:");
+            ui.text_edit_singleline(&mut self.profile_name_input);
+            if ui.button("Создать профиль из текущих настроек").clicked() {
+                let name = self.profile_name_input.trim().to_string();
+                if !name.is_empty() {
+                    let profile = AppProfile { name: name.clone(), refresh_interval_ms: self.refresh_interval_ms };
+                    if let Some(existing) = self.profiles.iter_mut().find(|p| p.name.eq_ignore_ascii_case(&name)) {
+                        *existing = profile;
+                    } else {
+                        self.profiles.push(profile);
+                    }
+                    self.active_profile = Some(name);
+                    self.profile_name_input.clear();
+                }
+            }
+        });
+        ui.add_space(12.0);
+        if self.profiles.is_empty() {
+            ui.label("Профилей пока нет. Введите название и создайте первый профиль.");
+        }
+        let mut apply_name: Option<String> = None;
+        let mut delete_name: Option<String> = None;
+        for profile in &self.profiles {
+            ui.group(|ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.strong(&profile.name);
+                        ui.label(format!("Интервал мониторинга: {} мс", profile.refresh_interval_ms));
+                        if self.active_profile.as_deref() == Some(profile.name.as_str()) {
+                            ui.colored_label(egui::Color32::LIGHT_GREEN, "Активный профиль");
+                        }
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Удалить").clicked() { delete_name = Some(profile.name.clone()); }
+                        if ui.button("Применить").clicked() { apply_name = Some(profile.name.clone()); }
+                    });
+                });
+            });
+        }
+        if let Some(name) = apply_name {
+            if let Some(profile) = self.profiles.iter().find(|p| p.name == name) {
+                self.refresh_interval_ms = profile.refresh_interval_ms;
+                self.active_profile = Some(name);
+                self.last_sample_at = Instant::now() - Duration::from_millis(self.refresh_interval_ms);
+            }
+        }
+        if let Some(name) = delete_name {
+            self.profiles.retain(|p| p.name != name);
+            if self.active_profile.as_deref() == Some(name.as_str()) { self.active_profile = None; }
+        }
     }
 
     fn show_settings(&mut self, ui: &mut egui::Ui) {
@@ -341,6 +416,9 @@ impl Default for GtsApp {
 impl eframe::App for GtsApp {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         storage.set_string("gts_refresh_interval_ms", self.refresh_interval_ms.to_string());
+        if let Ok(json) = serde_json::to_string(&self.profiles) { storage.set_string("gts_profiles", json); }
+        if let Some(name) = &self.active_profile { storage.set_string("gts_active_profile", name.clone()); }
+        else { storage.set_string("gts_active_profile", String::new()); }
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
