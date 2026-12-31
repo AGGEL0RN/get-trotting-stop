@@ -12,6 +12,6 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Get Trotting Stop",
         options,
-        Box::new(|_cc| Box::new(app::GtsApp::new())),
+        Box::new(|cc| Box::new(app::GtsApp::new(cc.storage))),
     )
 }
