@@ -3,7 +3,7 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 use crate::cpu::detection::detect_cpu;
-use crate::hardware::{CoreSnapshot,CpuCapabilities,CpuInfo,CpuSnapshot,HardwareBackend,HardwareError,MetricSource,Platform};
+use crate::hardware::{CoreSnapshot,CpuCapabilities,CpuInfo,CpuSnapshot,HardwareBackend,HardwareError,FrequencyLimits,MetricSource,Platform};
 
 #[repr(C)] #[derive(Clone,Copy,Default)]
 struct FileTime { low_date_time:u32, high_date_time:u32 }
@@ -147,6 +147,14 @@ impl HardwareBackend for WindowsBackend{
  fn platform(&self)->Platform{Platform::Windows}
  fn detect_cpu(&self)->Result<CpuInfo,HardwareError>{Ok(detect_cpu())}
  fn capabilities(&self)->Result<CpuCapabilities,HardwareError>{Ok(CpuCapabilities{load_read:true,frequency_read:true,per_core_frequency_read:true,..CpuCapabilities::default()})}
+ fn read_frequency_limits(&self)->Result<Option<FrequencyLimits>,HardwareError>{
+  // Windows frequency policy controls require a separate, validated power-plan backend.
+  // Do not report CPUID or instantaneous frequency as an adjustable range.
+  Ok(None)
+ }
+ fn set_frequency_limits(&self,_min_khz:u64,_max_khz:u64)->Result<(),HardwareError>{
+  Err(HardwareError::Unsupported)
+ }
  fn read_snapshot(&self)->Result<CpuSnapshot,HardwareError>{
   let load=self.calculate_load(Self::read_system_times()?);
   let (mut cores,_reported_max_mhz)=Self::read_processor_info().unwrap_or_default();
