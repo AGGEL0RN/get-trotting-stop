@@ -172,11 +172,10 @@ impl HardwareBackend for LinuxBackend {
         let frequency_read = Self::read_frequency(0)?.is_some();
         let per_core_frequency_read = Self::read_frequency(1)?.is_some();
         let temperature_read = Self::read_cpu_temperature()?.is_some();
-        let frequency_limits_read = Path::new("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_min_freq").is_file()
-            && Path::new("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq").is_file();
+        let frequency_limits_read = Self::read_frequency_limits_from_sysfs()?.is_some();
         let load_read = Path::new("/proc/stat").is_file();
         Ok(CpuCapabilities {
-            frequency_read, frequency_control: false, voltage_read: false, voltage_control: false,
+            frequency_read, frequency_control: frequency_limits_read, voltage_read: false, voltage_control: false,
             temperature_read, power_limit_read: false, power_limit_control: false, per_core_control: false,
             load_read, per_core_frequency_read, per_core_load_read: load_read, frequency_limits_read,
         })
