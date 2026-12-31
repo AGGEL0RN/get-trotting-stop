@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 mod ui;
@@ -87,6 +88,7 @@ pub struct GtsApp {
     update_dialog_dismissed: bool,
     page: Page,
     animations_enabled: bool,
+    load_history: VecDeque<f32>,
 }
 
 impl GtsApp {
@@ -147,6 +149,7 @@ impl GtsApp {
             page: Page::Home,
             animations_enabled: storage.and_then(|s| s.get_string("gts_animations_enabled"))
                 .map(|v| v != "false").unwrap_or(true),
+            load_history: VecDeque::with_capacity(120),
         }
     }
 
@@ -265,6 +268,38 @@ impl GtsApp {
             .rounding(egui::Rounding::same(12.0))
             .inner_margin(egui::Margin::same(15.0))
             .show(ui, |ui| ui::load_meter(ui, snapshot.and_then(|s| s.load_percent), self.animations_enabled));
+
+        ui.add_space(10.0);
+        egui::Frame::group(ui.style())
+            .fill(egui::Color32::from_rgb(27, 33, 43))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(47, 59, 76)))
+            .rounding(egui::Rounding::same(12.0))
+            .inner_margin(egui::Margin::same(15.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong("История загрузки");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(egui::RichText::new("ПОСЛЕДНИЕ 2 МИНУТЫ").size(9.0).color(egui::Color32::GRAY));
+                    });
+                });
+                let desired = egui::vec2(ui.available_width(), 92.0);
+                let (rect, _) = ui.allocate_exact_size(desired, egui::Sense::hover());
+                let painter = ui.painter_at(rect);
+                for i in 0..=4 {
+                    let y = rect.top() + rect.height() * i as f32 / 4.0;
+                    painter.line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], egui::Stroke::new(1.0, egui::Color32::from_gray(48)));
+                }
+                if self.load_history.len() > 1 {
+                    let points: Vec<egui::Pos2> = self.load_history.iter().enumerate().map(|(i, value)| {
+                        let x = rect.left() + rect.width() * i as f32 / 119.0;
+                        let y = rect.bottom() - rect.height() * value.clamp(0.0, 100.0) / 100.0;
+                        egui::pos2(x, y)
+                    }).collect();
+                    painter.add(egui::Shape::line(points, egui::Stroke::new(2.0, egui::Color32::from_rgb(82, 177, 235))));
+                } else {
+                    painter.text(rect.center(), egui::Align2::CENTER_CENTER, "Собираем историю показаний…", egui::FontId::proportional(11.0), egui::Color32::GRAY);
+                }
+            });
 
         ui.add_space(18.0);
         ui.label(egui::RichText::new("ВОЗМОЖНОСТИ").size(10.0).strong().color(egui::Color32::GRAY));
@@ -533,7 +568,14 @@ impl eframe::App for GtsApp {
         if self.last_sample_at.elapsed() >= Duration::from_millis(self.refresh_interval_ms) {
             self.last_sample_at = Instant::now();
             match self.backend.read_snapshot() {
-                Ok(snapshot) => { self.last_snapshot = Some(snapshot); self.last_error = None; }
+                Ok(snapshot) => {
+                    if let Some(load) = snapshot.load_percent.filter(|v| v.is_finite()) {
+                        if self.load_history.len() == 120 { self.load_history.pop_front(); }
+                        self.load_history.push_back(load.clamp(0.0, 100.0));
+                    }
+                    self.last_snapshot = Some(snapshot);
+                    self.last_error = None;
+                }
                 Err(error) => self.last_error = Some(error.to_string()),
             }
         }
