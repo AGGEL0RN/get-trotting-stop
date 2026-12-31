@@ -119,7 +119,7 @@ impl GtsApp {
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                     ui.add_space(8.0);
-                    ui.label(egui::RichText::new("GTS 0.2.0 • READ ONLY").size(9.0).color(egui::Color32::GRAY));
+                    ui.label(egui::RichText::new(format!("GTS {} • READ ONLY", env!("CARGO_PKG_VERSION"))).size(9.0).color(egui::Color32::GRAY));
                     ui.label(egui::RichText::new("Безопасный режим").size(11.0).color(egui::Color32::from_rgb(100, 190, 145)));
                 });
             });
@@ -214,6 +214,7 @@ impl GtsApp {
                 ui.label(match snapshot.frequency_source {
                     Some(MetricSource::CpuFreqHardware) => "Аппаратное значение CPUFreq",
                     Some(MetricSource::CpuFreqScaling) => "Scaling governor (может отличаться от мгновенной частоты)",
+                    Some(MetricSource::WindowsPowerInformation) => "Windows Power Information (значение, сообщаемое ОС)",
                     _ => "Не определён",
                 });
                 ui.end_row();
