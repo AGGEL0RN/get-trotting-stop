@@ -11,6 +11,10 @@ impl FileTime { fn as_u64(self)->u64 {(u64::from(self.high_date_time)<<32)|u64::
 #[derive(Clone,Copy)] struct SystemTimes { idle:u64,kernel:u64,user:u64 }
 #[repr(C)] #[derive(Clone,Copy,Default)]
 struct ProcessorPowerInformation { number:u32,max_mhz:u32,current_mhz:u32,mhz_limit:u32,max_idle_state:u32,current_idle_state:u32 }
+#[repr(C)] #[derive(Clone,Copy,Default)]
+struct ProcessorPerformanceInformation { idle_time:i64,kernel_time:i64,user_time:i64,dpc_time:i64,interrupt_time:i64,interrupt_count:u32 }
+#[derive(Clone,Copy,Default)]
+struct ProcessorTimes { idle:u64,total:u64 }
 #[repr(C)] #[derive(Clone,Copy)] union PdhUnion { double_value:f64, long_value:i32, large_value:i64 }
 #[repr(C)] #[derive(Clone,Copy)] struct PdhValue { status:u32,value:PdhUnion }
 
@@ -19,6 +23,10 @@ struct ProcessorPowerInformation { number:u32,max_mhz:u32,current_mhz:u32,mhz_li
  fn GetActiveProcessorCount(group:u16)->u32;
  fn QueryPerformanceCounter(value:*mut i64)->i32;
  fn QueryPerformanceFrequency(value:*mut i64)->i32;
+}
+#[link(name="ntdll")]
+extern "system" {
+ fn NtQuerySystemInformation(class:u32, information:*mut std::ffi::c_void, length:u32, return_length:*mut u32)->i32;
 }
 #[link(name="powrprof")] extern "system" {
  fn CallNtPowerInformation(level:u32,input:*const std::ffi::c_void,input_len:u32,output:*mut std::ffi::c_void,output_len:u32)->i32;
@@ -82,9 +90,9 @@ fn cpuid_base_frequency_mhz()->u64 {
         if mhz.is_finite() && (100.0..=10_000.0).contains(&mhz) { mhz.round() as u64 } else { 0 }
     })
 }
-pub struct WindowsBackend { previous_times:Mutex<Option<SystemTimes>>,pdH:Mutex<PdhState> }
+pub struct WindowsBackend { previous_times:Mutex<Option<SystemTimes>>,previous_processor_times:Mutex<Vec<ProcessorTimes>>,pdH:Mutex<PdhState> }
 impl WindowsBackend {
- pub fn new()->Self{Self{previous_times:Mutex::new(None),pdH:Mutex::new(PdhState::new())}}
+ pub fn new()->Self{Self{previous_times:Mutex::new(None),previous_processor_times:Mutex::new(Vec::new()),pdH:Mutex::new(PdhState::new())}}
  fn read_system_times()->Result<SystemTimes,HardwareError>{
   let mut idle=FileTime::default();let mut kernel=FileTime::default();let mut user=FileTime::default();
   if unsafe{GetSystemTimes(&mut idle,&mut kernel,&mut user)}==0{return Err(HardwareError::DeviceUnavailable)}
@@ -98,6 +106,31 @@ impl WindowsBackend {
   let max=info.iter().map(|x|u64::from(x.max_mhz)).max().unwrap_or(0);
   let cores=info.into_iter().enumerate().map(|(i,x)|CoreSnapshot{logical_id:i,frequency_mhz:(x.current_mhz>0).then_some(u64::from(x.current_mhz)),load_percent:None}).collect();
   Some((cores,max))
+ }
+ fn read_per_processor_loads(&self)->Option<Vec<Option<f32>>> {
+  let count=unsafe{GetActiveProcessorCount(0xffff)} as usize;
+  if count==0{return None}
+  let mut info=vec![ProcessorPerformanceInformation::default();count];
+  let length=u32::try_from(size_of::<ProcessorPerformanceInformation>().checked_mul(count)?).ok()?;
+  let status=unsafe{NtQuerySystemInformation(8,info.as_mut_ptr().cast(),length,std::ptr::null_mut())};
+  if status<0{return None}
+  let current:Vec<ProcessorTimes>=info.iter().map(|x|{
+   let idle=x.idle_time.max(0) as u64;
+   let total=x.kernel_time.max(0).saturating_add(x.user_time.max(0)) as u64;
+   ProcessorTimes{idle,total}
+  }).collect();
+  let mut previous=self.previous_processor_times.lock().unwrap_or_else(|p|p.into_inner());
+  let loads=if previous.len()!=current.len(){vec![None;current.len()]}else{
+   current.iter().zip(previous.iter()).map(|(now,before)|{
+    let total=now.total.saturating_sub(before.total);
+    let idle=now.idle.saturating_sub(before.idle);
+    if total==0{None}else{
+     Some((total.saturating_sub(idle) as f64/total as f64*100.0).clamp(0.0,100.0) as f32)
+    }
+   }).collect()
+  };
+  *previous=current;
+  Some(loads)
  }
  fn calculate_load(&self,now:SystemTimes)->Option<f32>{
   let mut prev=self.previous_times.lock().unwrap_or_else(|p|p.into_inner());
@@ -116,7 +149,10 @@ impl HardwareBackend for WindowsBackend{
  fn capabilities(&self)->Result<CpuCapabilities,HardwareError>{Ok(CpuCapabilities{load_read:true,frequency_read:true,per_core_frequency_read:true,..CpuCapabilities::default()})}
  fn read_snapshot(&self)->Result<CpuSnapshot,HardwareError>{
   let load=self.calculate_load(Self::read_system_times()?);
-  let (cores,_reported_max_mhz)=Self::read_processor_info().unwrap_or_default();
+  let (mut cores,_reported_max_mhz)=Self::read_processor_info().unwrap_or_default();
+  if let Some(per_processor_loads)=self.read_per_processor_loads(){
+   for (core,load) in cores.iter_mut().zip(per_processor_loads){core.load_percent=load;}
+  }
   let base_mhz=cpuid_base_frequency_mhz();
   let percent=self.pdH.lock().unwrap_or_else(|p|p.into_inner()).read_percent();
   let effective=percent.and_then(|p|(base_mhz>0).then_some((base_mhz as f64*p/100.0).round() as u64));
