@@ -52,8 +52,8 @@ impl UpdateChecker {
         let sender = self.sender.clone();
         let repaint = ctx.clone();
         let mut request = ehttp::Request::get(LATEST_RELEASE_URL);
-        request.headers.push(("User-Agent".to_string(), "Get-Trotting-Stop".to_string()));
-        request.headers.push(("Accept".to_string(), "application/vnd.github+json".to_string()));
+        request.headers.headers.push(("User-Agent".to_string(), "Get-Trotting-Stop".to_string()));
+        request.headers.headers.push(("Accept".to_string(), "application/vnd.github+json".to_string()));
 
         ehttp::fetch(request, move |result| {
             let parsed = match result {
