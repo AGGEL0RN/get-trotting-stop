@@ -1,0 +1,13 @@
+[package]
+name = "get-trotting-stop"
+version = "0.1.0"
+edition = "2021"
+authors = ["Get Trotting Stop Contributors"]
+description = "Cross-platform CPU monitoring and control utility"
+license = "MIT"
+
+[dependencies]
+eframe = { version = "0.27.2", default-features = false, features = ["default_fonts", "glow"] }
+raw-cpuid = "11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
