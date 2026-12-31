@@ -104,7 +104,7 @@ impl WindowsBackend {
   let len=u32::try_from(size_of::<ProcessorPowerInformation>().checked_mul(count)?).ok()?;
   if unsafe{CallNtPowerInformation(11,std::ptr::null(),0,info.as_mut_ptr().cast(),len)}<0{return None}
   let max=info.iter().map(|x|u64::from(x.max_mhz)).max().unwrap_or(0);
-  let cores=info.into_iter().enumerate().map(|(i,x)|CoreSnapshot{logical_id:i,frequency_mhz:(x.current_mhz>0).then_some(u64::from(x.current_mhz)),load_percent:None}).collect();
+  let cores=info.into_iter().enumerate().map(|(i,x)|CoreSnapshot{logical_id:i,package_id:None,physical_core_id:None,frequency_mhz:(x.current_mhz>0).then_some(u64::from(x.current_mhz)),load_percent:None}).collect();
   Some((cores,max))
  }
  fn read_per_processor_loads(&self)->Option<Vec<Option<f32>>> {
