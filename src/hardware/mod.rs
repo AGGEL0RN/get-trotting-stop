@@ -114,8 +114,8 @@ impl fmt::Display for HardwareError {
 
 impl std::error::Error for HardwareError {}
 
-/// Read-only HAL for GTS 0.2. Hardware writes are deliberately not exposed
-/// until capability checks and transactional rollback are implemented.
+/// Hardware abstraction for GTS 0.2. Write operations are exposed only through
+/// explicit platform interfaces that validate supported ranges and report failures.
 pub trait HardwareBackend: Send + Sync {
     fn platform(&self) -> Platform;
     fn detect_cpu(&self) -> Result<CpuInfo, HardwareError>;
