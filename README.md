@@ -1,6 +1,6 @@
 # Get Trotting Stop (GTS)
 
-Open-source Rust application for CPU identification and read-only monitoring on Windows and Linux.
+Open-source Rust application for CPU identification, monitoring and capability-gated CPU frequency limit control on Windows and Linux.
 
 ## Current status — 0.1.5
 
@@ -18,6 +18,7 @@ Open-source Rust application for CPU identification and read-only monitoring on 
 - Linux: CPU temperature from recognized hwmon drivers.
 - Configurable monitoring refresh interval: 250 ms, 500 ms, 1, 2 or 5 seconds; the selected interval is saved between launches.
 - Persistent user profiles for the currently supported monitoring setting (refresh interval), with create, apply and delete actions. The active profile is restored on startup.
+- Linux: minimum and maximum CPU frequency limits can be changed through the kernel CPUFreq interface when the driver exposes writable policy controls. Requested values are checked against hardware-reported limits.
 
 ## Measurement notes and limitations
 
@@ -26,8 +27,8 @@ Open-source Rust application for CPU identification and read-only monitoring on 
 - Windows CPU temperature is not currently reported by the built-in backend.
 - Linux `scaling_cur_freq` is a scaling-driver value and may differ from instantaneous hardware frequency. `cpuinfo_cur_freq` is preferred when available.
 - Linux temperature and frequency availability depend on the active kernel driver and exposed sysfs/hwmon interfaces.
-- GTS remains read-only. It does not write MSRs, change voltage, set CPU frequency, change power limits, or install a kernel driver.
-- Hardware control is intentionally not advertised until platform-specific mechanisms, capability checks, state capture, validation, timeouts and rollback are implemented.
+- Linux CPU frequency limit control requires permission to write the CPUFreq policy files (normally root/administrator privileges). The kernel driver may reject unsupported or unavailable values; GTS reports the error and attempts to restore the previous limits if a multi-step update fails.
+- Windows CPU frequency limit control is not implemented yet. GTS does not write MSRs, change voltage, alter power limits or install a kernel driver.
 
 ## Build and test
 
@@ -42,9 +43,9 @@ See [BUILDING.md](BUILDING.md).
 
 ## Roadmap
 
-1. Read-only monitoring and CPU identification.
-2. More complete CPU topology and capability detection.
+1. Complete cross-platform CPU monitoring and topology reporting.
+2. Windows CPU frequency policy controls through a validated power-plan backend.
 3. Read-only power and thermal telemetry where supported.
-4. Separately reviewed, capability-gated control backends with state capture, validation, timeouts and rollback.
+4. Expand profiles to include supported CPU frequency policies.
 
 Features are not advertised as supported until implemented and verified.
