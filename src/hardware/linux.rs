@@ -86,6 +86,15 @@ impl LinuxBackend {
         Ok(loads)
     }
 
+    fn read_cpu_topology(cpu_id: usize) -> Option<(usize, usize)> {
+        let base = format!("/sys/devices/system/cpu/cpu{cpu_id}/topology");
+        let package = fs::read_to_string(format!("{base}/physical_package_id"))
+            .ok()?.trim().parse::<usize>().ok()?;
+        let core = fs::read_to_string(format!("{base}/core_id"))
+            .ok()?.trim().parse::<usize>().ok()?;
+        Some((package, core))
+    }
+
     fn read_cpu_temperature() -> Result<Option<f32>, HardwareError> {
         let root = Path::new("/sys/class/hwmon");
         let entries = match fs::read_dir(root) {
@@ -148,8 +157,11 @@ impl HardwareBackend for LinuxBackend {
         let mut cores = Vec::new();
         for cpu_id in cpu_ids {
             let frequency = Self::read_frequency(cpu_id)?;
+            let topology = Self::read_cpu_topology(cpu_id);
             cores.push(CoreSnapshot {
                 logical_id: cpu_id,
+                package_id: topology.map(|(package, _)| package),
+                physical_core_id: topology.map(|(_, core)| core),
                 frequency_mhz: frequency.map(|(mhz, _)| mhz),
                 load_percent: loads.get(&cpu_id).copied(),
             });
