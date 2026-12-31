@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use eframe::egui;
 use crate::hardware::{HardwareBackend, MetricSource};
+use crate::update::{UpdateChecker, UpdateInfo};
 
 #[cfg(target_os = "windows")]
 use crate::hardware::windows::WindowsBackend;
@@ -15,6 +16,8 @@ pub struct GtsApp {
     logical_threads: usize,
     last_snapshot: Option<crate::hardware::CpuSnapshot>,
     last_error: Option<String>,
+    update_checker: UpdateChecker,
+    update_dialog_dismissed: bool,
 }
 
 impl GtsApp {
@@ -38,7 +41,12 @@ impl GtsApp {
             ),
             Err(_) => ("Не удалось определить CPU".to_string(), "Unknown".to_string(), 0),
         };
-        Self { backend, cpu_name, vendor_name, logical_threads, last_snapshot: None, last_error: None }
+        Self {
+            backend, cpu_name, vendor_name, logical_threads,
+            last_snapshot: None, last_error: None,
+            update_checker: UpdateChecker::new(),
+            update_dialog_dismissed: false,
+        }
     }
 }
 
@@ -47,6 +55,9 @@ impl Default for GtsApp { fn default() -> Self { Self::new() } }
 impl eframe::App for GtsApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         ctx.request_repaint_after(Duration::from_secs(1));
+        self.update_checker.start(ctx);
+        self.update_checker.poll();
+
         match self.backend.read_snapshot() {
             Ok(snapshot) => { self.last_snapshot = Some(snapshot); self.last_error = None; }
             Err(error) => self.last_error = Some(error.to_string()),
@@ -95,6 +106,48 @@ impl eframe::App for GtsApp {
             }
             ui.separator();
             ui.small("Режим только чтения. Управление частотой, напряжением и лимитами мощности отключено.");
+            if let Some(error) = self.update_checker.error() {
+                ui.small(format!("Проверка обновлений: {error}"));
+            }
         });
+
+        if let Some(info) = self.update_checker.info() {
+            if !self.update_dialog_dismissed {
+                self.show_update_dialog(ctx, &info);
+            }
+        }
+    }
+}
+
+impl GtsApp {
+    fn show_update_dialog(&mut self, ctx: &egui::Context, info: &UpdateInfo) {
+        let mut open = true;
+        egui::Window::new("Доступно обновление Get Trotting Stop")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width(460.0)
+            .show(ctx, |ui| {
+                ui.heading(format!("Новая версия: {}", info.version));
+                ui.label(format!("Установленная версия: {}", env!("CARGO_PKG_VERSION")));
+                ui.separator();
+                ui.heading("Что нового");
+                egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                    ui.label(&info.notes);
+                });
+                ui.separator();
+                ui.hyperlink_to("Открыть страницу релиза", &info.release_url);
+                #[cfg(target_os = "windows")]
+                if let Some(url) = &info.windows_download {
+                    ui.hyperlink_to("Скачать GTS для Windows x64", url);
+                }
+                #[cfg(target_os = "linux")]
+                if let Some(url) = &info.linux_download {
+                    ui.hyperlink_to("Скачать GTS для Linux x64", url);
+                }
+                ui.add_space(8.0);
+                if ui.button("Позже").clicked() { open = false; }
+            });
+        if !open { self.update_dialog_dismissed = true; }
     }
 }
