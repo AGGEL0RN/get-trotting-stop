@@ -9,6 +9,15 @@ use crate::hardware::windows::WindowsBackend;
 #[cfg(target_os = "linux")]
 use crate::hardware::linux::LinuxBackend;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Home,
+    Monitoring,
+    CpuControl,
+    Profiles,
+    Settings,
+}
+
 pub struct GtsApp {
     backend: Box<dyn HardwareBackend>,
     cpu_name: String,
@@ -18,6 +27,7 @@ pub struct GtsApp {
     last_error: Option<String>,
     update_checker: UpdateChecker,
     update_dialog_dismissed: bool,
+    page: Page,
 }
 
 impl GtsApp {
@@ -41,85 +51,230 @@ impl GtsApp {
             ),
             Err(_) => ("Не удалось определить CPU".to_string(), "Unknown".to_string(), 0),
         };
+
         Self {
-            backend, cpu_name, vendor_name, logical_threads,
-            last_snapshot: None, last_error: None,
+            backend,
+            cpu_name,
+            vendor_name,
+            logical_threads,
+            last_snapshot: None,
+            last_error: None,
             update_checker: UpdateChecker::new(),
             update_dialog_dismissed: false,
+            page: Page::Home,
         }
     }
-}
 
-impl Default for GtsApp { fn default() -> Self { Self::new() } }
+    fn metric_card(ui: &mut egui::Ui, title: &str, value: String, detail: &str) {
+        egui::Frame::group(ui.style())
+            .fill(egui::Color32::from_rgb(30, 34, 43))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(49, 56, 69)))
+            .rounding(egui::Rounding::same(10.0))
+            .inner_margin(egui::Margin::same(14.0))
+            .show(ui, |ui| {
+                ui.set_min_width(145.0);
+                ui.label(egui::RichText::new(title).size(12.0).color(egui::Color32::from_rgb(160, 170, 185)));
+                ui.add_space(7.0);
+                ui.label(egui::RichText::new(value).size(23.0).strong().color(egui::Color32::WHITE));
+                ui.add_space(3.0);
+                ui.label(egui::RichText::new(detail).size(11.0).color(egui::Color32::from_rgb(145, 155, 170)));
+            });
+    }
 
-impl eframe::App for GtsApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        ctx.request_repaint_after(Duration::from_secs(1));
-        self.update_checker.start(ctx);
-        self.update_checker.poll();
+    fn section_title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
+        ui.heading(title);
+        ui.add_space(3.0);
+        ui.label(egui::RichText::new(subtitle).color(egui::Color32::from_rgb(150, 160, 175)));
+        ui.add_space(14.0);
+    }
 
-        match self.backend.read_snapshot() {
-            Ok(snapshot) => { self.last_snapshot = Some(snapshot); self.last_error = None; }
-            Err(error) => self.last_error = Some(error.to_string()),
+    fn show_sidebar(&mut self, ctx: &egui::Context) {
+        egui::SidePanel::left("gts_sidebar")
+            .resizable(false)
+            .exact_width(190.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(egui::Color32::from_rgb(20, 23, 30))
+                    .inner_margin(egui::Margin::same(14.0)),
+            )
+            .show(ctx, |ui| {
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new("GTS").size(27.0).strong().color(egui::Color32::from_rgb(105, 165, 255)));
+                ui.label(egui::RichText::new("GET TROTTING STOP").size(9.0).color(egui::Color32::GRAY));
+                ui.add_space(26.0);
+
+                ui.label(egui::RichText::new("РАБОЧАЯ ОБЛАСТЬ").size(9.0).strong().color(egui::Color32::GRAY));
+                ui.add_space(8.0);
+                self.nav_button(ui, Page::Home, "⌂", "Главная");
+                self.nav_button(ui, Page::Monitoring, "◉", "Мониторинг");
+                ui.add_space(18.0);
+                ui.label(egui::RichText::new("НАСТРОЙКА").size(9.0).strong().color(egui::Color32::GRAY));
+                ui.add_space(8.0);
+                self.nav_button(ui, Page::CpuControl, "⚙", "Управление CPU");
+                self.nav_button(ui, Page::Profiles, "▤", "Профили");
+                self.nav_button(ui, Page::Settings, "☷", "Настройки");
+
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    ui.add_space(8.0);
+                    ui.label(egui::RichText::new("GTS 0.2.0 • READ ONLY").size(9.0).color(egui::Color32::GRAY));
+                    ui.label(egui::RichText::new("Безопасный режим").size(11.0).color(egui::Color32::from_rgb(100, 190, 145)));
+                });
+            });
+    }
+
+    fn nav_button(&mut self, ui: &mut egui::Ui, page: Page, icon: &str, label: &str) {
+        let selected = self.page == page;
+        let text = format!("{icon}   {label}");
+        let button = egui::Button::new(
+            egui::RichText::new(text)
+                .size(13.0)
+                .color(if selected { egui::Color32::WHITE } else { egui::Color32::from_rgb(180, 190, 205) }),
+        )
+        .fill(if selected { egui::Color32::from_rgb(43, 82, 137) } else { egui::Color32::TRANSPARENT })
+        .rounding(egui::Rounding::same(7.0))
+        .min_size(egui::vec2(158.0, 34.0));
+        if ui.add(button).clicked() {
+            self.page = page;
         }
+    }
 
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("Get Trotting Stop");
-            ui.label("Hardware Abstraction Layer 0.2");
-            ui.separator();
-            ui.heading("Процессор");
-            ui.label(format!("Модель: {}", self.cpu_name));
-            ui.label(format!("Производитель: {}", self.vendor_name));
-            ui.label(format!("Логических потоков: {}", self.logical_threads));
-            ui.separator();
-            ui.heading("Мониторинг");
-            if let Some(snapshot) = &self.last_snapshot {
-                if let Some(mhz) = snapshot.frequency_mhz {
-                    ui.label(format!("Частота CPU 0: {mhz} MHz"));
-                    match snapshot.frequency_source {
-                        Some(MetricSource::CpuFreqHardware) => ui.small("Источник: аппаратное значение CPUFreq"),
-                        Some(MetricSource::CpuFreqScaling) => ui.small("Источник: scaling governor; значение может отличаться от мгновенной частоты"),
-                        _ => ui.small("Источник частоты не определён"),
-                    };
-                } else { ui.label("Частота CPU: недоступна через текущий backend"); }
+    fn show_home(&self, ui: &mut egui::Ui) {
+        Self::section_title(ui, "Панель процессора", "Состояние системы и основные показатели в реальном времени");
 
-                if let Some(load) = snapshot.load_percent {
-                    ui.label(format!("Загрузка CPU: {load:.1}%"));
-                } else { ui.label("Загрузка CPU: собираем первый интервал измерения..."); }
+        egui::Frame::group(ui.style())
+            .fill(egui::Color32::from_rgb(30, 34, 43))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(49, 56, 69)))
+            .rounding(egui::Rounding::same(10.0))
+            .inner_margin(egui::Margin::same(18.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("▰").size(28.0).color(egui::Color32::from_rgb(105, 165, 255)));
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new(&self.cpu_name).size(18.0).strong());
+                        ui.label(format!("{} • {} логических потоков", self.vendor_name, self.logical_threads));
+                    });
+                });
+            });
 
-                if let Some(temp) = snapshot.temperature_c {
-                    ui.label(format!("Температура CPU: {temp:.1} °C"));
-                } else { ui.label("Температура CPU: датчик не обнаружен"); }
+        ui.add_space(14.0);
+        ui.label(egui::RichText::new("ТЕКУЩИЕ ПОКАЗАТЕЛИ").size(10.0).strong().color(egui::Color32::GRAY));
+        ui.add_space(8.0);
 
-                if !snapshot.cores.is_empty() {
-                    ui.separator();
-                    ui.label("Логические процессоры");
-                    for core in &snapshot.cores {
-                        let frequency = core.frequency_mhz.map(|v| format!("{v} MHz")).unwrap_or_else(|| "н/д".into());
-                        let load = core.load_percent.map(|v| format!("{v:.1}%")).unwrap_or_else(|| "сбор...".into());
-                        ui.label(format!("CPU {}: {} | загрузка {}", core.logical_id, frequency, load));
-                    }
-                }
-            }
-            if let Some(error) = &self.last_error {
-                ui.colored_label(egui::Color32::LIGHT_RED, format!("Ошибка мониторинга: {error}"));
-            }
-            ui.separator();
-            ui.small("Режим только чтения. Управление частотой, напряжением и лимитами мощности отключено.");
-            if let Some(error) = self.update_checker.error() {
-                ui.small(format!("Проверка обновлений: {error}"));
-            }
+        let snapshot = self.last_snapshot.as_ref();
+        let frequency = snapshot.and_then(|s| s.frequency_mhz)
+            .map(|v| format!("{v} MHz")).unwrap_or_else(|| "Н/Д".into());
+        let load = snapshot.and_then(|s| s.load_percent)
+            .map(|v| format!("{v:.1}%")).unwrap_or_else(|| "Сбор данных…".into());
+        let temperature = snapshot.and_then(|s| s.temperature_c)
+            .map(|v| format!("{v:.1} °C")).unwrap_or_else(|| "Н/Д".into());
+
+        ui.columns(3, |columns| {
+            Self::metric_card(&mut columns[0], "ЧАСТОТА CPU", frequency, "Источник зависит от ОС");
+            Self::metric_card(&mut columns[1], "ЗАГРУЗКА CPU", load, "Общая загрузка процессора");
+            Self::metric_card(&mut columns[2], "ТЕМПЕРАТУРА", temperature, "Если доступен датчик");
         });
 
-        if let Some(info) = self.update_checker.info() {
-            if !self.update_dialog_dismissed {
-                self.show_update_dialog(ctx, &info);
+        ui.add_space(18.0);
+        ui.label(egui::RichText::new("ВОЗМОЖНОСТИ").size(10.0).strong().color(egui::Color32::GRAY));
+        ui.add_space(8.0);
+        egui::Frame::group(ui.style())
+            .fill(egui::Color32::from_rgb(30, 34, 43))
+            .rounding(egui::Rounding::same(9.0))
+            .inner_margin(egui::Margin::same(14.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.colored_label(egui::Color32::from_rgb(100, 190, 145), "●");
+                    ui.label("Мониторинг и определение процессора");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(egui::RichText::new("ДОСТУПНО").size(10.0).strong().color(egui::Color32::from_rgb(100, 190, 145)));
+                    });
+                });
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.colored_label(egui::Color32::from_rgb(220, 165, 90), "●");
+                    ui.label("Изменение частоты, напряжения и лимитов мощности");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(egui::RichText::new("ПОКА НЕДОСТУПНО").size(10.0).strong().color(egui::Color32::from_rgb(220, 165, 90)));
+                    });
+                });
+            });
+    }
+
+    fn show_monitoring(&self, ui: &mut egui::Ui) {
+        Self::section_title(ui, "Мониторинг", "Доступные аппаратные показатели и источники измерений");
+        if let Some(snapshot) = &self.last_snapshot {
+            egui::Grid::new("gts_monitoring_grid").num_columns(2).spacing([24.0, 12.0]).show(ui, |ui| {
+                ui.label("Частота CPU");
+                ui.label(snapshot.frequency_mhz.map(|v| format!("{v} MHz")).unwrap_or_else(|| "Недоступна".into()));
+                ui.end_row();
+                ui.label("Источник частоты");
+                ui.label(match snapshot.frequency_source {
+                    Some(MetricSource::CpuFreqHardware) => "Аппаратное значение CPUFreq",
+                    Some(MetricSource::CpuFreqScaling) => "Scaling governor (может отличаться от мгновенной частоты)",
+                    _ => "Не определён",
+                });
+                ui.end_row();
+                ui.label("Загрузка CPU");
+                ui.label(snapshot.load_percent.map(|v| format!("{v:.1}%")).unwrap_or_else(|| "Сбор первого интервала…".into()));
+                ui.end_row();
+                ui.label("Температура CPU");
+                ui.label(snapshot.temperature_c.map(|v| format!("{v:.1} °C")).unwrap_or_else(|| "Датчик не обнаружен".into()));
+                ui.end_row();
+            });
+
+            if !snapshot.cores.is_empty() {
+                ui.add_space(20.0);
+                ui.heading("Логические процессоры");
+                egui::Grid::new("gts_core_grid").striped(true).min_col_width(90.0).show(ui, |ui| {
+                    ui.strong("Поток");
+                    ui.strong("Частота");
+                    ui.strong("Загрузка");
+                    ui.end_row();
+                    for core in &snapshot.cores {
+                        ui.label(format!("CPU {}", core.logical_id));
+                        ui.label(core.frequency_mhz.map(|v| format!("{v} MHz")).unwrap_or_else(|| "Н/Д".into()));
+                        ui.label(core.load_percent.map(|v| format!("{v:.1}%")).unwrap_or_else(|| "Сбор…".into()));
+                        ui.end_row();
+                    }
+                });
             }
+        } else {
+            ui.label("Ожидание данных мониторинга…");
+        }
+        if let Some(error) = &self.last_error {
+            ui.colored_label(egui::Color32::LIGHT_RED, format!("Ошибка мониторинга: {error}"));
         }
     }
-}
 
-impl GtsApp {
+    fn show_cpu_control(&self, ui: &mut egui::Ui) {
+        Self::section_title(ui, "Управление CPU", "Настройки будут доступны после проверки аппаратных механизмов управления");
+        egui::Frame::group(ui.style())
+            .fill(egui::Color32::from_rgb(38, 34, 29))
+            .rounding(egui::Rounding::same(9.0))
+            .inner_margin(egui::Margin::same(16.0))
+            .show(ui, |ui| {
+                ui.colored_label(egui::Color32::from_rgb(230, 180, 100), "Функции управления пока отключены");
+                ui.label("GTS сейчас работает в режиме только чтения. Программа не изменяет частоты, напряжение или лимиты мощности.");
+                ui.label("Перед включением управления будут добавлены проверка поддержки CPU, сохранение исходных значений и безопасный откат.");
+            });
+        ui.add_space(12.0);
+        ui.add_enabled(false, egui::Slider::new(&mut 0.0_f32, 0.0..=100.0).text("Пример настройки — недоступно"));
+    }
+
+    fn show_profiles(&self, ui: &mut egui::Ui) {
+        Self::section_title(ui, "Профили", "Сохранённые конфигурации производительности");
+        ui.label("Система профилей ещё не реализована.");
+        ui.label("В будущем здесь можно будет создавать, сохранять и переключать профили CPU.");
+    }
+
+    fn show_settings(&self, ui: &mut egui::Ui) {
+        Self::section_title(ui, "Настройки", "Параметры приложения Get Trotting Stop");
+        ui.label(format!("Версия приложения: {}", env!("CARGO_PKG_VERSION")));
+        ui.label(format!("Операционная система: {}", std::env::consts::OS));
+        ui.label("Интервал обновления показателей: 1 секунда");
+        ui.label("Режим: только чтение");
+    }
+
     fn show_update_dialog(&mut self, ctx: &egui::Context, info: &UpdateInfo) {
         let mut open = true;
         let mut dismiss = false;
@@ -150,5 +305,76 @@ impl GtsApp {
                 if ui.button("Позже").clicked() { dismiss = true; }
             });
         if !open || dismiss { self.update_dialog_dismissed = true; }
+    }
+}
+
+impl Default for GtsApp {
+    fn default() -> Self { Self::new() }
+}
+
+impl eframe::App for GtsApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        ctx.request_repaint_after(Duration::from_secs(1));
+        self.update_checker.start(ctx);
+        self.update_checker.poll();
+
+        match self.backend.read_snapshot() {
+            Ok(snapshot) => { self.last_snapshot = Some(snapshot); self.last_error = None; }
+            Err(error) => self.last_error = Some(error.to_string()),
+        }
+
+        let mut visuals = egui::Visuals::dark();
+        visuals.window_fill = egui::Color32::from_rgb(25, 28, 36);
+        visuals.panel_fill = egui::Color32::from_rgb(24, 27, 34);
+        visuals.extreme_bg_color = egui::Color32::from_rgb(17, 19, 25);
+        visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(35, 40, 50);
+        visuals.selection.bg_fill = egui::Color32::from_rgb(48, 91, 150);
+        ctx.set_visuals(visuals);
+
+        self.show_sidebar(ctx);
+
+        egui::TopBottomPanel::top("gts_topbar")
+            .frame(egui::Frame::none().fill(egui::Color32::from_rgb(24, 27, 34)).inner_margin(egui::Margin::symmetric(18.0, 12.0)))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(match self.page {
+                        Page::Home => "Главная",
+                        Page::Monitoring => "Мониторинг",
+                        Page::CpuControl => "Управление CPU",
+                        Page::Profiles => "Профили",
+                        Page::Settings => "Настройки",
+                    }).strong().size(16.0));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(egui::RichText::new("●  СИСТЕМА АКТИВНА").size(10.0).color(egui::Color32::from_rgb(100, 190, 145)));
+                    });
+                });
+            });
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                ui.add_space(12.0);
+                match self.page {
+                    Page::Home => self.show_home(ui),
+                    Page::Monitoring => self.show_monitoring(ui),
+                    Page::CpuControl => self.show_cpu_control(ui),
+                    Page::Profiles => self.show_profiles(ui),
+                    Page::Settings => self.show_settings(ui),
+                }
+                if let Some(error) = &self.last_error {
+                    ui.add_space(12.0);
+                    ui.colored_label(egui::Color32::LIGHT_RED, format!("Ошибка мониторинга: {error}"));
+                }
+                if let Some(error) = self.update_checker.error() {
+                    ui.add_space(8.0);
+                    ui.small(format!("Проверка обновлений: {error}"));
+                }
+            });
+        });
+
+        if let Some(info) = self.update_checker.info() {
+            if !self.update_dialog_dismissed {
+                self.show_update_dialog(ctx, &info);
+            }
+        }
     }
 }
