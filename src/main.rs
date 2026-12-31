@@ -3,6 +3,7 @@ mod cpu;
 mod hardware;
 mod safety;
 mod settings;
+mod update;
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions::default();
