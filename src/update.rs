@@ -1,4 +1,5 @@
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+
 use eframe::egui;
 use serde::Deserialize;
 
@@ -50,7 +51,9 @@ impl UpdateChecker {
 
         let sender = self.sender.clone();
         let repaint = ctx.clone();
-        let request = ehttp::Request::get(LATEST_RELEASE_URL);
+        let mut request = ehttp::Request::get(LATEST_RELEASE_URL);
+        request.headers.push(("User-Agent".to_string(), "Get-Trotting-Stop".to_string()));
+        request.headers.push(("Accept".to_string(), "application/vnd.github+json".to_string()));
 
         ehttp::fetch(request, move |result| {
             let parsed = match result {
@@ -107,7 +110,8 @@ impl Default for UpdateChecker {
 }
 
 fn normalize_version(version: &str) -> Vec<u64> {
-    version.trim().trim_start_matches(['v', 'V'])
+    version.trim()
+        .trim_start_matches(|character| character == 'v' || character == 'V')
         .split('.')
         .map(|part| {
             let digits: String = part.chars().take_while(|character| character.is_ascii_digit()).collect();
