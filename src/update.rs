@@ -221,6 +221,11 @@ finally { Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyCo
 
             #[cfg(target_os = "linux")]
             {
+                if Command::new("unzip").arg("-v").stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null()).status().is_err() {
+                    let _ = fs::remove_file(&archive);
+                    return Err("Для установки обновления в Linux требуется утилита unzip.".to_string());
+                }
                 let script = std::env::temp_dir().join(format!("gts-update-{}.sh", std::process::id()));
                 let contents = r#"#!/bin/sh
 PID="$1"
