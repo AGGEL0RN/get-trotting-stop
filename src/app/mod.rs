@@ -549,7 +549,8 @@ impl GtsApp {
     }
 
     fn show_cpu_control(&mut self, ui: &mut egui::Ui) {
-        Self::section_title(ui, "Управление CPU", "Изменение доступных ограничений частоты через системный интерфейс");
+        let is_windows = self.backend.platform() == crate::hardware::Platform::Windows;
+        Self::section_title(ui, "Управление CPU", if is_windows { "Управление состоянием производительности через активный план питания Windows" } else { "Изменение доступных ограничений частоты через системный интерфейс" });
         match self.backend.read_frequency_limits() {
             Ok(Some(limits)) => {
                 if self.control_min_khz == 0 || self.control_max_khz == 0 {
@@ -557,17 +558,26 @@ impl GtsApp {
                     self.control_max_khz = limits.max_khz;
                 }
                 ui.group(|ui| {
-                    ui.strong("Ограничения частоты процессора");
-                    ui.label(format!("Поддерживаемый диапазон: {}–{} MHz", limits.hardware_min_khz / 1000, limits.hardware_max_khz / 1000));
-                    ui.label(format!("Текущие ограничения ОС: {}–{} MHz", limits.min_khz / 1000, limits.max_khz / 1000));
+                    ui.strong(if is_windows { "Минимальное и максимальное состояние CPU" } else { "Ограничения частоты процессора" });
+                    if limits.unit == crate::hardware::ControlUnit::Percent {
+                        ui.label(format!("Диапазон Windows: {}–{}%", limits.hardware_min_khz, limits.hardware_max_khz));
+                        ui.label(format!("Текущие ограничения плана питания: {}–{}%", limits.min_khz, limits.max_khz));
+                    } else {
+                        ui.label(format!("Поддерживаемый диапазон: {}–{} MHz", limits.hardware_min_khz / 1000, limits.hardware_max_khz / 1000));
+                        ui.label(format!("Текущие ограничения ОС: {}–{} MHz", limits.min_khz / 1000, limits.max_khz / 1000));
+                    }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.label("Минимум (kHz):");
-                        ui.add(egui::Slider::new(&mut self.control_min_khz, limits.hardware_min_khz..=limits.hardware_max_khz).step_by(100_000.0).suffix(" kHz"));
+                        ui.label(if limits.unit == crate::hardware::ControlUnit::Percent { "Минимум:" } else { "Минимум (kHz):" });
+                        let suffix = if limits.unit == crate::hardware::ControlUnit::Percent { "%" } else { " kHz" };
+                        let step = if limits.unit == crate::hardware::ControlUnit::Percent { 1.0 } else { 100_000.0 };
+                        ui.add(egui::Slider::new(&mut self.control_min_khz, limits.hardware_min_khz..=limits.hardware_max_khz).step_by(step).suffix(suffix));
                     });
                     ui.horizontal(|ui| {
-                        ui.label("Максимум (kHz):");
-                        ui.add(egui::Slider::new(&mut self.control_max_khz, limits.hardware_min_khz..=limits.hardware_max_khz).step_by(100_000.0).suffix(" kHz"));
+                        ui.label(if limits.unit == crate::hardware::ControlUnit::Percent { "Максимум:" } else { "Максимум (kHz):" });
+                        let suffix = if limits.unit == crate::hardware::ControlUnit::Percent { "%" } else { " kHz" };
+                        let step = if limits.unit == crate::hardware::ControlUnit::Percent { 1.0 } else { 100_000.0 };
+                        ui.add(egui::Slider::new(&mut self.control_max_khz, limits.hardware_min_khz..=limits.hardware_max_khz).step_by(step).suffix(suffix));
                     });
                     if self.control_min_khz > self.control_max_khz {
                         ui.colored_label(egui::Color32::LIGHT_RED, "Минимальная частота не может быть выше максимальной.");
@@ -585,11 +595,11 @@ impl GtsApp {
                         });
                     }
                 });
-                ui.label("Изменения затрагивают системный профиль cpufreq и могут требовать прав администратора/root. Доступность зависит от драйвера и режима управления частотой.");
+                ui.label(if is_windows { "Изменяются параметры минимального и максимального состояния процессора в активном плане питания Windows (AC/DC). Это проценты политики производительности, а не фиксированная частота в MHz." } else { "Изменения затрагивают системный профиль cpufreq и могут требовать прав администратора/root. Доступность зависит от драйвера и режима управления частотой." });
             }
             Ok(None) => {
-                ui.colored_label(egui::Color32::from_rgb(230, 180, 100), "Управление частотой недоступно на этой системе");
-                ui.label("ОС или драйвер не предоставляют совместимый интерфейс для чтения и изменения минимальной/максимальной частоты.");
+                ui.colored_label(egui::Color32::from_rgb(230, 180, 100), if is_windows { "План питания Windows не предоставил параметры управления CPU" } else { "Управление частотой недоступно на этой системе" });
+                ui.label(if is_windows { "Проверь, что активный план питания Windows доступен и не заблокирован политиками организации." } else { "ОС или драйвер не предоставляют совместимый интерфейс для чтения и изменения минимальной/максимальной частоты." });
             }
             Err(error) => {
                 ui.colored_label(egui::Color32::LIGHT_RED, format!("Не удалось проверить управление CPU: {error}"));
