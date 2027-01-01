@@ -424,6 +424,18 @@ impl GtsApp {
                         let y = rect.bottom() - rect.height() * value.clamp(0.0, 100.0) / 100.0;
                         egui::pos2(x, y)
                     }).collect();
+                    if self.animations_enabled {
+                        let time=ui.input(|input|input.time) as f32;
+                        painter.add(egui::Shape::line(points.clone(),egui::Stroke::new(7.0,egui::Color32::from_rgba_unmultiplied(55,155,235,24))));
+                        painter.add(egui::Shape::line(points.clone(),egui::Stroke::new(3.5,egui::Color32::from_rgba_unmultiplied(95,190,255,90))));
+                        if let Some(last)=points.last() {
+                            let pulse=0.5+0.5*(time*2.4).sin();
+                            painter.circle_filled(*last,3.0+pulse*2.0,egui::Color32::from_rgba_unmultiplied(130,210,255,(130.0+100.0*pulse) as u8));
+                            painter.circle_stroke(*last,7.0+pulse*4.0,egui::Stroke::new(1.0,egui::Color32::from_rgba_unmultiplied(90,180,255,(35.0+55.0*pulse) as u8)));
+                        }
+                        let sweep=rect.left()+((time*0.13).fract())*rect.width();
+                        painter.line_segment([egui::pos2(sweep,rect.top()),egui::pos2(sweep,rect.bottom())],egui::Stroke::new(1.0,egui::Color32::from_rgba_unmultiplied(100,185,245,20)));
+                    }
                     painter.add(egui::Shape::line(points, egui::Stroke::new(2.0, egui::Color32::from_rgb(82, 177, 235))));
                 } else {
                     painter.text(rect.center(), egui::Align2::CENTER_CENTER, "Собираем историю показаний…", egui::FontId::proportional(11.0), egui::Color32::GRAY);
