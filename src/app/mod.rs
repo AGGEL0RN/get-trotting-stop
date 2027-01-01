@@ -510,12 +510,12 @@ impl GtsApp {
                 ui.end_row();
                 ui.label("Минимальная частота");
                 ui.label(self.backend.read_frequency_limits().ok().flatten()
-                    .map(|limits| format!("{} MHz (текущий лимит)", limits.min_khz / 1000))
+                    .map(|limits| if limits.unit == crate::hardware::ControlUnit::Megahertz { "Отдельный минимум в MHz не предоставляется".to_string() } else { format!("{} MHz (текущий лимит)", limits.min_khz / 1000) })
                     .unwrap_or_else(|| "ОС не предоставляет".into()));
                 ui.end_row();
                 ui.label("Максимальная частота");
                 ui.label(self.backend.read_frequency_limits().ok().flatten()
-                    .map(|limits| format!("{} MHz (текущий лимит)", limits.max_khz / 1000))
+                    .map(|limits| if limits.unit == crate::hardware::ControlUnit::Megahertz { if limits.max_khz == 0 { "Без ограничения".to_string() } else { format!("{} MHz (максимум)", limits.max_khz) } } else { format!("{} MHz (текущий лимит)", limits.max_khz / 1000) })
                     .unwrap_or_else(|| "ОС не предоставляет".into()));
                 ui.end_row();
             });
@@ -554,80 +554,130 @@ impl GtsApp {
 
     fn show_cpu_control(&mut self, ui: &mut egui::Ui) {
         let is_windows = self.backend.platform() == crate::hardware::Platform::Windows;
-        Self::section_title(ui, "Управление CPU", if is_windows { "Управление состоянием производительности через активный план питания Windows" } else { "Изменение доступных ограничений частоты через системный интерфейс" });
+        Self::section_title(
+            ui,
+            "Управление CPU",
+            if is_windows {
+                "Числовое ограничение максимальной частоты процессора в MHz через план питания Windows"
+            } else {
+                "Изменение доступных ограничений частоты через системный интерфейс"
+            },
+        );
         match self.backend.read_frequency_limits() {
+            Ok(Some(limits)) if limits.unit == crate::hardware::ControlUnit::Megahertz => {
+                if self.control_max_khz == 0 && self.control_max_input.is_empty() {
+                    self.control_max_input = limits.max_khz.to_string();
+                }
+                ui.group(|ui| {
+                    ui.strong("Максимальная частота процессора");
+                    ui.label(format!(
+                        "Поддерживаемый диапазон Windows: 100–64000 MHz. Текущее значение: {}",
+                        if limits.max_khz == 0 { "без ограничения".to_string() } else { format!("{} MHz", limits.max_khz) }
+                    ));
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Максимум (MHz)");
+                        ui.add(egui::TextEdit::singleline(&mut self.control_max_input)
+                            .desired_width(130.0)
+                            .hint_text("Например, 2300"));
+                    });
+                    ui.small("Введи 0, чтобы снять ограничение и вернуть Windows автоматический выбор частоты.");
+                    let parsed = self.control_max_input.trim().parse::<u64>().ok();
+                    if let Some(value) = parsed {
+                        if value != 0 && !(100..=64_000).contains(&value) {
+                            ui.colored_label(egui::Color32::LIGHT_RED, "Допустимо: 0 (без ограничения) или 100–64000 MHz.");
+                        }
+                    } else {
+                        ui.colored_label(egui::Color32::LIGHT_RED, "Введи целое число в MHz.");
+                    }
+                    if ui.button("Применить частоту").clicked() {
+                        self.control_status = Some(match parsed {
+                            Some(value) if value == 0 || (100..=64_000).contains(&value) => {
+                                match self.backend.set_frequency_limits(0, value) {
+                                    Ok(()) => match self.backend.read_frequency_limits() {
+                                        Ok(Some(applied)) => {
+                                            self.control_min_khz = 0;
+                                            self.control_max_khz = applied.max_khz;
+                                            self.control_max_input = applied.max_khz.to_string();
+                                            if applied.max_khz == value {
+                                                if value == 0 {
+                                                    "Ограничение снято. Windows снова самостоятельно выбирает частоту CPU.".to_string()
+                                                } else {
+                                                    format!("Ограничение {} MHz применено и подтверждено чтением из Windows.", value)
+                                                }
+                                            } else {
+                                                format!("Windows вернула другое значение: {} MHz.", applied.max_khz)
+                                            }
+                                        }
+                                        Ok(None) => "Команда отправлена, но Windows не вернула подтверждение.".to_string(),
+                                        Err(error) => format!("Настройка отправлена, но проверить её не удалось: {error}"),
+                                    },
+                                    Err(error) => format!("Windows отклонила настройку: {error}"),
+                                }
+                            }
+                            Some(_) => "Допустимо: 0 (без ограничения) или 100–64000 MHz.".to_string(),
+                            None => "Введи целое число в MHz.".to_string(),
+                        });
+                    }
+                });
+                ui.label("Это ограничение максимальной частоты в MHz, а не процент производительности. Оно задаёт верхний предел, но не заставляет процессор постоянно работать на указанной частоте. Отдельный минимальный предел в MHz стандартный интерфейс Windows здесь не предоставляет.");
+            }
             Ok(Some(limits)) => {
                 if self.control_min_khz == 0 || self.control_max_khz == 0 {
                     self.control_min_khz = limits.min_khz;
                     self.control_max_khz = limits.max_khz;
+                    let scale = if limits.unit == crate::hardware::ControlUnit::Kilohertz { 1000 } else { 1 };
+                    self.control_min_input = (limits.min_khz / scale).to_string();
+                    self.control_max_input = (limits.max_khz / scale).to_string();
                 }
                 ui.group(|ui| {
-                    ui.strong(if is_windows { "Минимальное и максимальное состояние CPU" } else { "Ограничения частоты процессора" });
-                    if limits.unit == crate::hardware::ControlUnit::Percent {
-                        ui.label(format!("Диапазон Windows: {}–{}%", limits.hardware_min_khz, limits.hardware_max_khz));
-                        ui.label(format!("Текущие ограничения плана питания: {}–{}%", limits.min_khz, limits.max_khz));
-                    } else {
-                        ui.label(format!("Поддерживаемый диапазон: {}–{} MHz", limits.hardware_min_khz / 1000, limits.hardware_max_khz / 1000));
-                        ui.label(format!("Текущие ограничения ОС: {}–{} MHz", limits.min_khz / 1000, limits.max_khz / 1000));
-                    }
+                    ui.strong("Ограничения частоты процессора");
+                    ui.label(format!("Поддерживаемый диапазон: {}–{} MHz", limits.hardware_min_khz / 1000, limits.hardware_max_khz / 1000));
+                    ui.label(format!("Текущие ограничения ОС: {}–{} MHz", limits.min_khz / 1000, limits.max_khz / 1000));
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.label(if limits.unit == crate::hardware::ControlUnit::Percent { "Минимум (%)" } else { "Минимум (MHz)" });
+                        ui.label("Минимум (MHz)");
                         ui.add(egui::TextEdit::singleline(&mut self.control_min_input).desired_width(110.0).hint_text("Введите значение"));
                     });
                     ui.horizontal(|ui| {
-                        ui.label(if limits.unit == crate::hardware::ControlUnit::Percent { "Максимум (%)" } else { "Максимум (MHz)" });
+                        ui.label("Максимум (MHz)");
                         ui.add(egui::TextEdit::singleline(&mut self.control_max_input).desired_width(110.0).hint_text("Введите значение"));
                     });
-                    let scale = if limits.unit == crate::hardware::ControlUnit::Kilohertz { 1000u64 } else { 1u64 };
-                    let parsed_min = self.control_min_input.trim().parse::<u64>().ok().and_then(|v| v.checked_mul(scale));
-                    let parsed_max = self.control_max_input.trim().parse::<u64>().ok().and_then(|v| v.checked_mul(scale));
+                    let parsed_min = self.control_min_input.trim().parse::<u64>().ok().and_then(|v| v.checked_mul(1000));
+                    let parsed_max = self.control_max_input.trim().parse::<u64>().ok().and_then(|v| v.checked_mul(1000));
                     if parsed_min.is_none() || parsed_max.is_none() {
                         ui.colored_label(egui::Color32::LIGHT_RED, "Введите целые числовые значения в оба поля.");
-                    } else {
-                        self.control_min_khz = parsed_min.unwrap();
-                        self.control_max_khz = parsed_max.unwrap();
-                    }
-                    if self.control_min_khz > self.control_max_khz {
-                        ui.colored_label(egui::Color32::LIGHT_RED, "Минимальная частота не может быть выше максимальной.");
                     }
                     if ui.button("Применить ограничения").clicked() {
-                        let scale = if limits.unit == crate::hardware::ControlUnit::Kilohertz { 1000u64 } else { 1u64 };
-                        let min_value = self.control_min_input.trim().parse::<u64>().ok().and_then(|v| v.checked_mul(scale));
-                        let max_value = self.control_max_input.trim().parse::<u64>().ok().and_then(|v| v.checked_mul(scale));
-                        self.control_status = Some(match (min_value, max_value) {
-                            (Some(min_value), Some(max_value)) if min_value <= max_value
-                                && min_value >= limits.hardware_min_khz
-                                && max_value <= limits.hardware_max_khz => {
-                                match self.backend.set_frequency_limits(min_value, max_value) {
+                        self.control_status = Some(match (parsed_min, parsed_max) {
+                            (Some(min), Some(max)) if min <= max
+                                && min >= limits.hardware_min_khz
+                                && max <= limits.hardware_max_khz => {
+                                match self.backend.set_frequency_limits(min, max) {
                                     Ok(()) => match self.backend.read_frequency_limits() {
                                         Ok(Some(applied)) => {
                                             self.control_min_khz = applied.min_khz;
                                             self.control_max_khz = applied.max_khz;
-                                            self.control_min_input = if applied.unit == crate::hardware::ControlUnit::Kilohertz { (applied.min_khz / 1000).to_string() } else { applied.min_khz.to_string() };
-                                            self.control_max_input = if applied.unit == crate::hardware::ControlUnit::Kilohertz { (applied.max_khz / 1000).to_string() } else { applied.max_khz.to_string() };
-                                            "Ограничения применены. Значения перечитаны из Windows/Linux.".to_string()
+                                            self.control_min_input = (applied.min_khz / 1000).to_string();
+                                            self.control_max_input = (applied.max_khz / 1000).to_string();
+                                            "Ограничения применены и перечитаны из системы.".to_string()
                                         }
-                                        Ok(None) => "Настройки отправлены, но система не вернула подтверждение.".to_string(),
-                                        Err(error) => format!("Настройки отправлены, но не удалось проверить результат: {error}"),
+                                        Ok(None) => "Команда отправлена, но система не вернула подтверждение.".to_string(),
+                                        Err(error) => format!("Не удалось проверить результат: {error}"),
                                     },
                                     Err(error) => format!("Система отклонила настройки: {error}"),
                                 }
                             }
-                            (Some(_), Some(_)) => format!(
-                                "Проверь диапазон: минимум {}–{}, максимум {}–{}.",
-                                limits.hardware_min_khz, limits.hardware_max_khz,
-                                limits.hardware_min_khz, limits.hardware_max_khz
-                            ),
+                            (Some(_), Some(_)) => "Проверь допустимый диапазон и убедись, что минимум не выше максимума.".to_string(),
                             _ => "Введите целые числовые значения в оба поля.".to_string(),
                         });
                     }
                 });
-                ui.label(if is_windows { "Изменяются параметры минимального и максимального состояния процессора в активном плане питания Windows (AC/DC). Это проценты политики производительности, а не фиксированная частота в MHz." } else { "Изменения затрагивают системный профиль cpufreq и могут требовать прав администратора/root. Доступность зависит от драйвера и режима управления частотой." });
+                ui.label("Linux CPUFreq принимает ограничения в kHz; в интерфейсе GTS значения отображаются в MHz. Применение зависит от драйвера и прав пользователя.");
             }
             Ok(None) => {
-                ui.colored_label(egui::Color32::from_rgb(230, 180, 100), if is_windows { "План питания Windows не предоставил параметры управления CPU" } else { "Управление частотой недоступно на этой системе" });
-                ui.label(if is_windows { "Проверь, что активный план питания Windows доступен и не заблокирован политиками организации." } else { "ОС или драйвер не предоставляют совместимый интерфейс для чтения и изменения минимальной/максимальной частоты." });
+                ui.colored_label(egui::Color32::from_rgb(230, 180, 100), "Управление частотой недоступно на этой системе");
+                ui.label("ОС или драйвер не предоставляют совместимый интерфейс для чтения и изменения ограничений частоты.");
             }
             Err(error) => {
                 ui.colored_label(egui::Color32::LIGHT_RED, format!("Не удалось проверить управление CPU: {error}"));
@@ -656,8 +706,8 @@ impl GtsApp {
                         animations_enabled: self.animations_enabled, glow_enabled: self.glow_enabled,
                         background_enabled: self.background_enabled,
                         animation_intensity: self.animation_intensity,
-                        cpu_min_khz: (self.control_min_khz > 0).then_some(self.control_min_khz),
-                        cpu_max_khz: (self.control_max_khz > 0).then_some(self.control_max_khz),
+                        cpu_min_khz: if self.backend.platform() == crate::hardware::Platform::Windows { Some(0) } else { (self.control_min_khz > 0).then_some(self.control_min_khz) },
+                        cpu_max_khz: if self.backend.platform() == crate::hardware::Platform::Windows { Some(self.control_max_khz) } else { (self.control_max_khz > 0).then_some(self.control_max_khz) },
                     };
                     if let Some(existing) = self.profiles.iter_mut().find(|p| p.name.eq_ignore_ascii_case(&name)) {
                         *existing = profile;
@@ -702,6 +752,8 @@ impl GtsApp {
                 if let (Some(min), Some(max)) = (profile.cpu_min_khz, profile.cpu_max_khz) {
                     self.control_min_khz = min;
                     self.control_max_khz = max;
+                    self.control_min_input = if self.backend.platform() == crate::hardware::Platform::Windows { String::new() } else { (min / 1000).to_string() };
+                    self.control_max_input = if self.backend.platform() == crate::hardware::Platform::Windows { max.to_string() } else { (max / 1000).to_string() };
                     self.control_status = Some(match self.backend.set_frequency_limits(min, max) {
                         Ok(()) => "Ограничения CPU из профиля применены.".to_string(),
                         Err(error) => format!("Профиль загружен, но ограничения CPU не применены: {error}"),
