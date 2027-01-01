@@ -80,9 +80,11 @@ pub enum ControlUnit { Kilohertz, Megahertz, Percent }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FrequencyLimits {
-    /// Unit used by the values below. Windows power policy uses percent; Linux CPUFreq uses kHz.
+    /// Unit used by the values below. Linux CPUFreq uses kHz; Windows MaxFrequency uses MHz.
     pub unit: ControlUnit,
+    /// Minimum value in the unit declared above (0 when the backend has no numeric minimum).
     pub min_khz: u64,
+    /// Maximum value in the unit declared above (0 may mean no explicit cap).
     pub max_khz: u64,
     pub hardware_min_khz: u64,
     pub hardware_max_khz: u64,
@@ -130,8 +132,8 @@ pub trait HardwareBackend: Send + Sync {
     fn detect_cpu(&self) -> Result<CpuInfo, HardwareError>;
     fn capabilities(&self) -> Result<CpuCapabilities, HardwareError>;
     fn read_snapshot(&self) -> Result<CpuSnapshot, HardwareError>;
-    /// Read current and hardware-supported CPU frequency limits, in kHz.
+    /// Read current and hardware-supported CPU frequency limits, in the returned ControlUnit.
     fn read_frequency_limits(&self) -> Result<Option<FrequencyLimits>, HardwareError>;
-    /// Apply validated min/max frequency limits. Backends must reject unsupported writes.
+    /// Apply validated frequency limits in the backend's native ControlUnit. Backends reject unsupported writes.
     fn set_frequency_limits(&self, min_khz: u64, max_khz: u64) -> Result<(), HardwareError>;
 }
