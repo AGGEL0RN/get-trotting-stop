@@ -507,6 +507,8 @@ impl GtsApp {
         ui.label("Настройка влияет на частоту опроса датчиков и обновления показаний.");
         ui.add_space(12.0);
         ui.checkbox(&mut self.animations_enabled, "Плавные анимации интерфейса");
+        ui.add(egui::Slider::new(&mut self.refresh_interval_ms, 100..=5000).step_by(100.0).suffix(" мс").text("Частота обновления"));
+        ui.label("Новый интервал: от 100 мс до 5 секунд.");
         ui.label("Отключите анимации, если предпочитаете статичный интерфейс или хотите сократить лишние перерисовки.");
         ui.label("Мониторинг работает в режиме чтения. Изменение ограничений CPU доступно отдельно и только там, где его поддерживает системный интерфейс.");
     }
@@ -552,6 +554,8 @@ impl eframe::App for GtsApp {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         storage.set_string("gts_refresh_interval_ms", self.refresh_interval_ms.to_string());
         storage.set_string("gts_animations_enabled", self.animations_enabled.to_string());
+        storage.set_string("gts_glow_enabled", self.glow_enabled.to_string());
+        storage.set_string("gts_animation_intensity", self.animation_intensity.to_string());
         if let Ok(json) = serde_json::to_string(&self.profiles) { storage.set_string("gts_profiles", json); }
         if let Some(name) = &self.active_profile { storage.set_string("gts_active_profile", name.clone()); }
         else { storage.set_string("gts_active_profile", String::new()); }
