@@ -19,13 +19,28 @@ fn animated_switch(ui: &mut egui::Ui, label: &str, value: &mut bool) {
  }); });
 }
 
-fn draw_cpu_chip(ui: &mut egui::Ui) {
- let (rect, _) = ui.allocate_exact_size(egui::vec2(48.0,48.0),egui::Sense::hover());
- let p=ui.painter(); let r=egui::Rect::from_center_size(rect.center(),egui::vec2(32.0,32.0));
+fn draw_cpu_chip(ui: &mut egui::Ui, time: f32, animate: bool, intensity: f32) {
+ let (rect, _) = ui.allocate_exact_size(egui::vec2(58.0,58.0),egui::Sense::hover());
+ let p=ui.painter();
+ let center=rect.center();
+ let pulse=if animate { 0.5+0.5*(time*1.7).sin() } else { 0.0 };
+ let strength=(intensity/100.0).clamp(0.0,1.0);
  let blue=egui::Color32::from_rgb(100,175,255);
+ if animate {
+  let radius=24.0+pulse*3.0;
+  p.circle_stroke(center,radius,egui::Stroke::new(1.0,egui::Color32::from_rgba_unmultiplied(85,170,255,(18.0+45.0*strength*pulse) as u8)));
+  p.circle_stroke(center,radius+5.0,egui::Stroke::new(1.0,egui::Color32::from_rgba_unmultiplied(80,145,225,(10.0+25.0*strength*(1.0-pulse)) as u8)));
+  for dot in 0..8 {
+   let angle=time*0.65+dot as f32*std::f32::consts::TAU/8.0;
+   let pos=center+egui::vec2(angle.cos(),angle.sin())*(radius+4.0);
+   p.circle_filled(pos,1.2+pulse*0.5,egui::Color32::from_rgba_unmultiplied(130,195,255,(55.0+145.0*strength) as u8));
+  }
+ }
+ let r=egui::Rect::from_center_size(center,egui::vec2(32.0,32.0));
  p.rect_filled(r,egui::Rounding::same(5.0),egui::Color32::from_rgb(35,75,120));
- p.rect_stroke(r,egui::Rounding::same(5.0),egui::Stroke::new(1.5,blue));
- p.rect_filled(r.shrink(8.0),egui::Rounding::same(2.0),blue);
+ p.rect_stroke(r,egui::Rounding::same(5.0),egui::Stroke::new(1.5+0.6*pulse,blue));
+ let core=egui::Color32::from_rgb((80.0+30.0*pulse) as u8,(155.0+45.0*pulse) as u8,255);
+ p.rect_filled(r.shrink(8.0),egui::Rounding::same(2.0),core);
  for i in 0..4 { let d=-9.0+i as f32*6.0; let x=r.center().x+d; let y=r.center().y+d;
  p.line_segment([egui::pos2(x,r.top()-4.0),egui::pos2(x,r.top())],egui::Stroke::new(2.0,blue));
  p.line_segment([egui::pos2(x,r.bottom()),egui::pos2(x,r.bottom()+4.0)],egui::Stroke::new(2.0,blue));
@@ -339,7 +354,7 @@ impl GtsApp {
             .inner_margin(egui::Margin::same(18.0))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    draw_cpu_chip(ui);
+                    draw_cpu_chip(ui, ui.input(|input| input.time) as f32, self.animations_enabled, self.animation_intensity);
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new(&self.cpu_name).size(18.0).strong());
                         let topology = self.physical_cores
