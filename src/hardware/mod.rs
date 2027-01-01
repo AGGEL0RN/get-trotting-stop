@@ -74,7 +74,12 @@ pub struct CoreSnapshot {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ControlUnit { Kilohertz, Percent }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FrequencyLimits {
+    /// Unit used by the values below. Windows power policy uses percent; Linux CPUFreq uses kHz.
+    pub unit: ControlUnit,
     pub min_khz: u64,
     pub max_khz: u64,
     pub hardware_min_khz: u64,
