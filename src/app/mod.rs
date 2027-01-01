@@ -229,8 +229,8 @@ impl GtsApp {
             active_profile,
             control_min_khz: initial_limits.map(|v| v.min_khz).unwrap_or(0),
             control_max_khz: initial_limits.map(|v| v.max_khz).unwrap_or(0),
-            control_min_input: initial_limits.map(|v| v.min_khz.to_string()).unwrap_or_default(),
-            control_max_input: initial_limits.map(|v| v.max_khz.to_string()).unwrap_or_default(),
+            control_min_input: initial_limits.map(|v| if v.unit == crate::hardware::ControlUnit::Kilohertz { (v.min_khz / 1000).to_string() } else { v.min_khz.to_string() }).unwrap_or_default(),
+            control_max_input: initial_limits.map(|v| if v.unit == crate::hardware::ControlUnit::Kilohertz { (v.max_khz / 1000).to_string() } else { v.max_khz.to_string() }).unwrap_or_default(),
             control_status: startup_control_status,
             update_checker: UpdateChecker::new(),
             update_dialog_dismissed: false,
@@ -572,16 +572,17 @@ impl GtsApp {
                     }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.label(if limits.unit == crate::hardware::ControlUnit::Percent { "Минимум (%)" } else { "Минимум (kHz)" });
+                        ui.label(if limits.unit == crate::hardware::ControlUnit::Percent { "Минимум (%)" } else { "Минимум (MHz)" });
                         ui.add(egui::TextEdit::singleline(&mut self.control_min_input).desired_width(110.0).hint_text("Введите значение"));
                     });
                     ui.horizontal(|ui| {
-                        ui.label(if limits.unit == crate::hardware::ControlUnit::Percent { "Максимум (%)" } else { "Максимум (kHz)" });
+                        ui.label(if limits.unit == crate::hardware::ControlUnit::Percent { "Максимум (%)" } else { "Максимум (MHz)" });
                         ui.add(egui::TextEdit::singleline(&mut self.control_max_input).desired_width(110.0).hint_text("Введите значение"));
                     });
-                    let parsed_min = self.control_min_input.trim().parse::<u64>();
-                    let parsed_max = self.control_max_input.trim().parse::<u64>();
-                    if parsed_min.is_err() || parsed_max.is_err() {
+                    let scale = if limits.unit == crate::hardware::ControlUnit::Kilohertz { 1000u64 } else { 1u64 };
+                    let parsed_min = self.control_min_input.trim().parse::<u64>().ok().and_then(|v| v.checked_mul(scale));
+                    let parsed_max = self.control_max_input.trim().parse::<u64>().ok().and_then(|v| v.checked_mul(scale));
+                    if parsed_min.is_none() || parsed_max.is_none() {
                         ui.colored_label(egui::Color32::LIGHT_RED, "Введите целые числовые значения в оба поля.");
                     } else {
                         self.control_min_khz = parsed_min.unwrap();
@@ -591,10 +592,11 @@ impl GtsApp {
                         ui.colored_label(egui::Color32::LIGHT_RED, "Минимальная частота не может быть выше максимальной.");
                     }
                     if ui.button("Применить ограничения").clicked() {
-                        let min_value = self.control_min_input.trim().parse::<u64>();
-                        let max_value = self.control_max_input.trim().parse::<u64>();
+                        let scale = if limits.unit == crate::hardware::ControlUnit::Kilohertz { 1000u64 } else { 1u64 };
+                        let min_value = self.control_min_input.trim().parse::<u64>().ok().and_then(|v| v.checked_mul(scale));
+                        let max_value = self.control_max_input.trim().parse::<u64>().ok().and_then(|v| v.checked_mul(scale));
                         self.control_status = Some(match (min_value, max_value) {
-                            (Ok(min_value), Ok(max_value)) if min_value <= max_value
+                            (Some(min_value), Some(max_value)) if min_value <= max_value
                                 && min_value >= limits.hardware_min_khz
                                 && max_value <= limits.hardware_max_khz => {
                                 match self.backend.set_frequency_limits(min_value, max_value) {
@@ -602,8 +604,8 @@ impl GtsApp {
                                         Ok(Some(applied)) => {
                                             self.control_min_khz = applied.min_khz;
                                             self.control_max_khz = applied.max_khz;
-                                            self.control_min_input = applied.min_khz.to_string();
-                                            self.control_max_input = applied.max_khz.to_string();
+                                            self.control_min_input = if applied.unit == crate::hardware::ControlUnit::Kilohertz { (applied.min_khz / 1000).to_string() } else { applied.min_khz.to_string() };
+                                            self.control_max_input = if applied.unit == crate::hardware::ControlUnit::Kilohertz { (applied.max_khz / 1000).to_string() } else { applied.max_khz.to_string() };
                                             "Ограничения применены. Значения перечитаны из Windows/Linux.".to_string()
                                         }
                                         Ok(None) => "Настройки отправлены, но система не вернула подтверждение.".to_string(),
@@ -612,7 +614,7 @@ impl GtsApp {
                                     Err(error) => format!("Система отклонила настройки: {error}"),
                                 }
                             }
-                            (Ok(_), Ok(_)) => format!(
+                            (Some(_), Some(_)) => format!(
                                 "Проверь диапазон: минимум {}–{}, максимум {}–{}.",
                                 limits.hardware_min_khz, limits.hardware_max_khz,
                                 limits.hardware_min_khz, limits.hardware_max_khz
