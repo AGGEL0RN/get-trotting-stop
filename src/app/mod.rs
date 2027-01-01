@@ -622,6 +622,8 @@ impl GtsApp {
                                                 } else {
                                                     format!("Ограничение {} MHz применено и подтверждено чтением из Windows.", value)
                                                 }
+                                            } else if value > 0 && applied.max_khz > value {
+                                                format!("Запрошено {} MHz, но Windows/прошивка ограничила настройку до {} MHz. Более низкое значение этим системным интерфейсом не поддерживается.", value, applied.max_khz)
                                             } else {
                                                 format!("Windows вернула другое значение: {} MHz.", applied.max_khz)
                                             }
@@ -946,7 +948,11 @@ impl eframe::App for GtsApp {
                         Page::Settings => "Настройки",
                     }).strong().size(16.0));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(egui::RichText::new("●  СИСТЕМА АКТИВНА").size(10.0).color(egui::Color32::from_rgb(100, 190, 145)));
+                        let time=ui.input(|input|input.time) as f32;
+                        let pulse=if self.animations_enabled {0.5+0.5*(time*2.0).sin()} else {0.0};
+                        let alpha=(150.0+105.0*pulse) as u8;
+                        ui.painter().circle_filled(ui.cursor().min+egui::vec2(5.0,ui.text_style_height(&egui::TextStyle::Body)*0.5),3.0+pulse,egui::Color32::from_rgba_unmultiplied(100,220,155,alpha));
+                        ui.label(egui::RichText::new("СИСТЕМА АКТИВНА").size(10.0).color(egui::Color32::from_rgb(115,205,155)));
                     });
                 });
             });
