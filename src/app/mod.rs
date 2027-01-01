@@ -132,6 +132,8 @@ pub struct GtsApp {
     active_profile: Option<String>,
     control_min_khz: u64,
     control_max_khz: u64,
+    control_min_input: String,
+    control_max_input: String,
     control_status: Option<String>,
     update_checker: UpdateChecker,
     update_dialog_dismissed: bool,
@@ -227,6 +229,8 @@ impl GtsApp {
             active_profile,
             control_min_khz: initial_limits.map(|v| v.min_khz).unwrap_or(0),
             control_max_khz: initial_limits.map(|v| v.max_khz).unwrap_or(0),
+            control_min_input: initial_limits.map(|v| v.min_khz.to_string()).unwrap_or_default(),
+            control_max_input: initial_limits.map(|v| v.max_khz.to_string()).unwrap_or_default(),
             control_status: startup_control_status,
             update_checker: UpdateChecker::new(),
             update_dialog_dismissed: false,
@@ -568,30 +572,52 @@ impl GtsApp {
                     }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.label(if limits.unit == crate::hardware::ControlUnit::Percent { "Минимум:" } else { "Минимум (kHz):" });
-                        let suffix = if limits.unit == crate::hardware::ControlUnit::Percent { "%" } else { " kHz" };
-                        let step = if limits.unit == crate::hardware::ControlUnit::Percent { 1.0 } else { 100_000.0 };
-                        ui.add(egui::Slider::new(&mut self.control_min_khz, limits.hardware_min_khz..=limits.hardware_max_khz).step_by(step).suffix(suffix));
+                        ui.label(if limits.unit == crate::hardware::ControlUnit::Percent { "Минимум (%)" } else { "Минимум (kHz)" });
+                        ui.add(egui::TextEdit::singleline(&mut self.control_min_input).desired_width(110.0).hint_text("Введите значение"));
                     });
                     ui.horizontal(|ui| {
-                        ui.label(if limits.unit == crate::hardware::ControlUnit::Percent { "Максимум:" } else { "Максимум (kHz):" });
-                        let suffix = if limits.unit == crate::hardware::ControlUnit::Percent { "%" } else { " kHz" };
-                        let step = if limits.unit == crate::hardware::ControlUnit::Percent { 1.0 } else { 100_000.0 };
-                        ui.add(egui::Slider::new(&mut self.control_max_khz, limits.hardware_min_khz..=limits.hardware_max_khz).step_by(step).suffix(suffix));
+                        ui.label(if limits.unit == crate::hardware::ControlUnit::Percent { "Максимум (%)" } else { "Максимум (kHz)" });
+                        ui.add(egui::TextEdit::singleline(&mut self.control_max_input).desired_width(110.0).hint_text("Введите значение"));
                     });
+                    let parsed_min = self.control_min_input.trim().parse::<u64>();
+                    let parsed_max = self.control_max_input.trim().parse::<u64>();
+                    if parsed_min.is_err() || parsed_max.is_err() {
+                        ui.colored_label(egui::Color32::LIGHT_RED, "Введите целые числовые значения в оба поля.");
+                    } else {
+                        self.control_min_khz = parsed_min.unwrap();
+                        self.control_max_khz = parsed_max.unwrap();
+                    }
                     if self.control_min_khz > self.control_max_khz {
                         ui.colored_label(egui::Color32::LIGHT_RED, "Минимальная частота не может быть выше максимальной.");
                     }
                     if ui.button("Применить ограничения").clicked() {
-                        self.control_status = Some(match self.backend.set_frequency_limits(self.control_min_khz, self.control_max_khz) {
-                            Ok(()) => {
-                                if let Ok(Some(applied)) = self.backend.read_frequency_limits() {
-                                    self.control_min_khz = applied.min_khz;
-                                    self.control_max_khz = applied.max_khz;
+                        let min_value = self.control_min_input.trim().parse::<u64>();
+                        let max_value = self.control_max_input.trim().parse::<u64>();
+                        self.control_status = Some(match (min_value, max_value) {
+                            (Ok(min_value), Ok(max_value)) if min_value <= max_value
+                                && min_value >= limits.hardware_min_khz
+                                && max_value <= limits.hardware_max_khz => {
+                                match self.backend.set_frequency_limits(min_value, max_value) {
+                                    Ok(()) => match self.backend.read_frequency_limits() {
+                                        Ok(Some(applied)) => {
+                                            self.control_min_khz = applied.min_khz;
+                                            self.control_max_khz = applied.max_khz;
+                                            self.control_min_input = applied.min_khz.to_string();
+                                            self.control_max_input = applied.max_khz.to_string();
+                                            "Ограничения применены. Значения перечитаны из Windows/Linux.".to_string()
+                                        }
+                                        Ok(None) => "Настройки отправлены, но система не вернула подтверждение.".to_string(),
+                                        Err(error) => format!("Настройки отправлены, но не удалось проверить результат: {error}"),
+                                    },
+                                    Err(error) => format!("Система отклонила настройки: {error}"),
                                 }
-                                "Ограничения применены. Значения перечитаны из системного интерфейса.".to_string()
                             }
-                            Err(error) => format!("Не удалось применить настройки: {error}"),
+                            (Ok(_), Ok(_)) => format!(
+                                "Проверь диапазон: минимум {}–{}, максимум {}–{}.",
+                                limits.hardware_min_khz, limits.hardware_max_khz,
+                                limits.hardware_min_khz, limits.hardware_max_khz
+                            ),
+                            _ => "Введите целые числовые значения в оба поля.".to_string(),
                         });
                     }
                 });
