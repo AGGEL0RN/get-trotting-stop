@@ -132,6 +132,7 @@ pub struct GtsApp {
     update_checker: UpdateChecker,
     update_dialog_dismissed: bool,
     page: Page,
+    page_transition_at: Instant,
     animations_enabled: bool,
     glow_enabled: bool,
     background_enabled: bool,
@@ -196,6 +197,7 @@ impl GtsApp {
             update_checker: UpdateChecker::new(),
             update_dialog_dismissed: false,
             page: Page::Home,
+            page_transition_at: Instant::now() - Duration::from_millis(250),
             animations_enabled: storage.and_then(|s| s.get_string("gts_animations_enabled"))
                 .map(|v| v != "false").unwrap_or(true),
             glow_enabled: storage.and_then(|s| s.get_string("gts_glow_enabled")).map(|v| v != "false").unwrap_or(true),
@@ -275,7 +277,9 @@ impl GtsApp {
         .rounding(egui::Rounding::same(7.0))
         .min_size(egui::vec2(158.0, 34.0));
         let response = ui.add(button);
-        if response.clicked() { self.page = page; }
+        if response.clicked() {
+            if self.page != page { self.page = page; self.page_transition_at = Instant::now(); }
+        }
         if self.animations_enabled && self.glow_enabled && (selected || response.hovered()) {
             let phase = (ui.input(|i| i.time) * (0.55 + self.animation_intensity as f64 / 80.0)).fract() as f32;
             paint_running_border(ui, response.rect.expand(1.5), phase, self.animation_intensity);
@@ -461,11 +465,11 @@ impl GtsApp {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.label("Минимум (kHz):");
-                        ui.add(egui::DragValue::new(&mut self.control_min_khz).speed(100).clamp_range(limits.hardware_min_khz..=limits.hardware_max_khz).suffix(" kHz"));
+                        ui.add(egui::Slider::new(&mut self.control_min_khz, limits.hardware_min_khz..=limits.hardware_max_khz).step_by(100_000.0).suffix(" kHz"));
                     });
                     ui.horizontal(|ui| {
                         ui.label("Максимум (kHz):");
-                        ui.add(egui::DragValue::new(&mut self.control_max_khz).speed(100).clamp_range(limits.hardware_min_khz..=limits.hardware_max_khz).suffix(" kHz"));
+                        ui.add(egui::Slider::new(&mut self.control_max_khz, limits.hardware_min_khz..=limits.hardware_max_khz).step_by(100_000.0).suffix(" kHz"));
                     });
                     if self.control_min_khz > self.control_max_khz {
                         ui.colored_label(egui::Color32::LIGHT_RED, "Минимальная частота не может быть выше максимальной.");
@@ -713,6 +717,16 @@ impl eframe::App for GtsApp {
                 }
             });
         });
+
+        if self.animations_enabled {
+            let elapsed = self.page_transition_at.elapsed();
+            if elapsed < Duration::from_millis(220) {
+                let alpha = (1.0 - elapsed.as_secs_f32() / 0.22).clamp(0.0, 1.0);
+                let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("gts-page-transition")));
+                painter.rect_filled(ctx.input(|input| input.screen_rect()), 0.0, egui::Color32::from_black_alpha((alpha * 55.0) as u8));
+                ctx.request_repaint();
+            }
+        }
 
         if let Some(info) = self.update_checker.info() {
             if !self.update_dialog_dismissed {
