@@ -115,7 +115,7 @@ impl LinuxBackend {
             min_khz < hardware_min_khz || max_khz > hardware_max_khz || min_khz > max_khz {
             return Err(HardwareError::ReadError("Invalid frequency limits reported by cpufreq".into()));
         }
-        Ok(Some(FrequencyLimits { min_khz, max_khz, hardware_min_khz, hardware_max_khz }))
+        Ok(Some(FrequencyLimits { unit: crate::hardware::ControlUnit::Kilohertz, min_khz, max_khz, hardware_min_khz, hardware_max_khz }))
     }
 
     fn write_limit(path: &Path, value: u64) -> Result<(), HardwareError> {
