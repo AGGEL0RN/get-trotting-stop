@@ -7,6 +7,29 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 use crate::hardware::{HardwareBackend, MetricSource};
 use crate::update::{UpdateChecker, UpdateInfo};
+fn draw_cpu_chip(ui: &mut egui::Ui) {
+ let (rect, _) = ui.allocate_exact_size(egui::vec2(48.0,48.0),egui::Sense::hover());
+ let p=ui.painter(); let r=egui::Rect::from_center_size(rect.center(),egui::vec2(32.0,32.0));
+ let blue=egui::Color32::from_rgb(100,175,255);
+ p.rect_filled(r,egui::Rounding::same(5.0),egui::Color32::from_rgb(35,75,120));
+ p.rect_stroke(r,egui::Rounding::same(5.0),egui::Stroke::new(1.5,blue));
+ p.rect_filled(r.shrink(8.0),egui::Rounding::same(2.0),blue);
+ for i in 0..4 { let d=-9.0+i as f32*6.0; let x=r.center().x+d; let y=r.center().y+d;
+ p.line_segment([egui::pos2(x,r.top()-4.0),egui::pos2(x,r.top())],egui::Stroke::new(2.0,blue));
+ p.line_segment([egui::pos2(x,r.bottom()),egui::pos2(x,r.bottom()+4.0)],egui::Stroke::new(2.0,blue));
+ p.line_segment([egui::pos2(r.left()-4.0,y),egui::pos2(r.left(),y)],egui::Stroke::new(2.0,blue));
+ p.line_segment([egui::pos2(r.right(),y),egui::pos2(r.right()+4.0,y)],egui::Stroke::new(2.0,blue)); }
+}
+
+fn paint_running_border(ui: &egui::Ui, rect: egui::Rect, phase: f32, intensity: f32) {
+ let perimeter=2.0*(rect.width()+rect.height());
+ let point=|d:f32| { let d=d.rem_euclid(perimeter); if d<rect.width(){egui::pos2(rect.left()+d,rect.top())} else if d<rect.width()+rect.height(){egui::pos2(rect.right(),rect.top()+d-rect.width())} else if d<2.0*rect.width()+rect.height(){egui::pos2(rect.right()-(d-rect.width()-rect.height()),rect.bottom())} else {egui::pos2(rect.left(),rect.bottom()-(d-2.0*rect.width()-rect.height()))} };
+ let start=phase*perimeter; let length=perimeter*0.2; let mut pts=Vec::new();
+ for i in 0..=20 { pts.push(point(start+length*i as f32/20.0)); }
+ let alpha=(intensity*2.2).clamp(35.0,220.0) as u8;
+ ui.painter().add(egui::Shape::line(pts,egui::Stroke::new(2.0,egui::Color32::from_rgba_unmultiplied(85,185,255,alpha))));
+}
+
 
 #[cfg(target_os = "windows")]
 use crate::hardware::windows::WindowsBackend;
@@ -197,14 +220,14 @@ impl GtsApp {
 
                 ui.label(egui::RichText::new("РАБОЧАЯ ОБЛАСТЬ").size(9.0).strong().color(egui::Color32::GRAY));
                 ui.add_space(8.0);
-                self.nav_button(ui, Page::Home, "⌂", "Главная");
-                self.nav_button(ui, Page::Monitoring, "◉", "Мониторинг");
+                self.nav_button(ui, Page::Home, "H", "Главная");
+                self.nav_button(ui, Page::Monitoring, "M", "Мониторинг");
                 ui.add_space(18.0);
                 ui.label(egui::RichText::new("НАСТРОЙКА").size(9.0).strong().color(egui::Color32::GRAY));
                 ui.add_space(8.0);
-                self.nav_button(ui, Page::CpuControl, "⚙", "Управление CPU");
-                self.nav_button(ui, Page::Profiles, "▤", "Профили");
-                self.nav_button(ui, Page::Settings, "☷", "Настройки");
+                self.nav_button(ui, Page::CpuControl, "C", "Управление CPU");
+                self.nav_button(ui, Page::Profiles, "P", "Профили");
+                self.nav_button(ui, Page::Settings, "S", "Настройки");
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                     ui.add_space(8.0);
@@ -225,8 +248,11 @@ impl GtsApp {
         .fill(if selected { egui::Color32::from_rgb(43, 82, 137) } else { egui::Color32::TRANSPARENT })
         .rounding(egui::Rounding::same(7.0))
         .min_size(egui::vec2(158.0, 34.0));
-        if ui.add(button).clicked() {
-            self.page = page;
+        let response = ui.add(button);
+        if response.clicked() { self.page = page; }
+        if self.animations_enabled && self.glow_enabled && (selected || response.hovered()) {
+            let phase = (ui.input(|i| i.time) * (0.55 + self.animation_intensity as f64 / 80.0)).fract() as f32;
+            paint_running_border(ui, response.rect.expand(1.5), phase, self.animation_intensity);
         }
     }
 
@@ -240,7 +266,7 @@ impl GtsApp {
             .inner_margin(egui::Margin::same(18.0))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("▰").size(28.0).color(egui::Color32::from_rgb(105, 165, 255)));
+                    draw_cpu_chip(ui);
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new(&self.cpu_name).size(18.0).strong());
                         ui.label(format!("{} • {} логических потоков", self.vendor_name, self.logical_threads));
