@@ -28,9 +28,24 @@ struct ProcessorTimes { idle:u64,total:u64 }
 extern "system" {
  fn NtQuerySystemInformation(class:u32, information:*mut std::ffi::c_void, length:u32, return_length:*mut u32)->i32;
 }
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Guid { data1:u32, data2:u16, data3:u16, data4:[u8;8] }
+
+const SUB_PROCESSOR: Guid = Guid { data1:0x54533251, data2:0x82be, data3:0x4824, data4:[0x96,0xc1,0x47,0xb6,0x0b,0x74,0x0d,0x00] };
+const PROCESSOR_MINIMUM: Guid = Guid { data1:0x893dee8e, data2:0x2bef, data3:0x41e0, data4:[0x89,0xc6,0xb5,0x5d,0x09,0x29,0x96,0x4c] };
+const PROCESSOR_MAXIMUM: Guid = Guid { data1:0xbc5038f7, data2:0x23e0, data3:0x4960, data4:[0x96,0xda,0x33,0xab,0xaf,0x59,0x35,0xec] };
+
 #[link(name="powrprof")] extern "system" {
  fn CallNtPowerInformation(level:u32,input:*const std::ffi::c_void,input_len:u32,output:*mut std::ffi::c_void,output_len:u32)->i32;
+ fn PowerGetActiveScheme(root:*mut std::ffi::c_void, scheme:*mut *mut Guid)->u32;
+ fn PowerReadACValueIndex(root:*mut std::ffi::c_void, scheme:*const Guid, subgroup:*const Guid, setting:*const Guid, value:*mut u32)->u32;
+ fn PowerReadDCValueIndex(root:*mut std::ffi::c_void, scheme:*const Guid, subgroup:*const Guid, setting:*const Guid, value:*mut u32)->u32;
+ fn PowerWriteACValueIndex(root:*mut std::ffi::c_void, scheme:*const Guid, subgroup:*const Guid, setting:*const Guid, value:u32)->u32;
+ fn PowerWriteDCValueIndex(root:*mut std::ffi::c_void, scheme:*const Guid, subgroup:*const Guid, setting:*const Guid, value:u32)->u32;
+ fn PowerSetActiveScheme(root:*mut std::ffi::c_void, scheme:*const Guid)->u32;
 }
+#[link(name="kernel32")] extern "system" { fn LocalFree(memory:*mut std::ffi::c_void)->*mut std::ffi::c_void; }
 #[link(name="pdh")] extern "system" {
  fn PdhOpenQueryW(source:*const u16,user_data:usize,query:*mut *mut std::ffi::c_void)->u32;
  fn PdhAddEnglishCounterW(query:*mut std::ffi::c_void,path:*const u16,user_data:usize,counter:*mut *mut std::ffi::c_void)->u32;
@@ -93,6 +108,62 @@ fn cpuid_base_frequency_mhz()->u64 {
 pub struct WindowsBackend { previous_times:Mutex<Option<SystemTimes>>,previous_processor_times:Mutex<Vec<ProcessorTimes>>,pdH:Mutex<PdhState> }
 impl WindowsBackend {
  pub fn new()->Self{Self{previous_times:Mutex::new(None),previous_processor_times:Mutex::new(Vec::new()),pdH:Mutex::new(PdhState::new())}}
+
+ /// Reads the active Windows power-plan processor state policy. These values
+ /// are percentages, not MHz and not a promise of a fixed clock frequency.
+ fn read_power_policy() -> Result<(u32,u32),HardwareError> {
+  let mut scheme: *mut Guid = std::ptr::null_mut();
+  let status = unsafe { PowerGetActiveScheme(std::ptr::null_mut(), &mut scheme) };
+  if status != 0 || scheme.is_null() { return Err(HardwareError::DeviceUnavailable); }
+  let mut min_value=0u32; let mut max_value=0u32;
+  let min_status=unsafe { PowerReadACValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MINIMUM,&mut min_value) };
+  let max_status=unsafe { PowerReadACValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MAXIMUM,&mut max_value) };
+  unsafe { LocalFree(scheme.cast()); }
+  if min_status != 0 || max_status != 0 { return Err(HardwareError::Unsupported); }
+  if min_value > 100 || max_value > 100 || min_value > max_value {
+   return Err(HardwareError::ReadError("Windows returned invalid processor power-plan values".into()));
+  }
+  Ok((min_value,max_value))
+ }
+
+ /// Applies min/max processor-state percentages to both AC and DC settings
+ /// in the currently active power plan, then activates the plan to apply them.
+ fn write_power_policy(min_value:u32,max_value:u32) -> Result<(),HardwareError> {
+  if min_value > max_value || max_value > 100 {
+   return Err(HardwareError::WriteError("Processor state must be between 0 and 100 percent, with minimum not exceeding maximum".into()));
+  }
+  let mut scheme: *mut Guid = std::ptr::null_mut();
+  let status=unsafe { PowerGetActiveScheme(std::ptr::null_mut(),&mut scheme) };
+  if status != 0 || scheme.is_null() { return Err(HardwareError::DeviceUnavailable); }
+  let mut old_min_ac=0u32; let mut old_max_ac=0u32; let mut old_min_dc=0u32; let mut old_max_dc=0u32;
+  let read_ok = unsafe {
+   PowerReadACValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MINIMUM,&mut old_min_ac)==0 &&
+   PowerReadACValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MAXIMUM,&mut old_max_ac)==0 &&
+   PowerReadDCValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MINIMUM,&mut old_min_dc)==0 &&
+   PowerReadDCValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MAXIMUM,&mut old_max_dc)==0
+  };
+  if !read_ok { unsafe { LocalFree(scheme.cast()); } return Err(HardwareError::Unsupported); }
+  let write_ok = unsafe {
+   PowerWriteACValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MINIMUM,min_value)==0 &&
+   PowerWriteACValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MAXIMUM,max_value)==0 &&
+   PowerWriteDCValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MINIMUM,min_value)==0 &&
+   PowerWriteDCValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MAXIMUM,max_value)==0
+  };
+  if !write_ok {
+   unsafe {
+    PowerWriteACValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MINIMUM,old_min_ac);
+    PowerWriteACValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MAXIMUM,old_max_ac);
+    PowerWriteDCValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MINIMUM,old_min_dc);
+    PowerWriteDCValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MAXIMUM,old_max_dc);
+    LocalFree(scheme.cast());
+   }
+   return Err(HardwareError::WriteError("Windows rejected one or more power-plan settings; previous values were restored".into()));
+  }
+  let apply_status=unsafe { PowerSetActiveScheme(std::ptr::null_mut(),scheme) };
+  unsafe { LocalFree(scheme.cast()); }
+  if apply_status != 0 { return Err(HardwareError::WriteError(format!("Settings were written but Windows could not activate the power plan (code {apply_status})"))); }
+  Ok(())
+ }
  fn read_system_times()->Result<SystemTimes,HardwareError>{
   let mut idle=FileTime::default();let mut kernel=FileTime::default();let mut user=FileTime::default();
   if unsafe{GetSystemTimes(&mut idle,&mut kernel,&mut user)}==0{return Err(HardwareError::DeviceUnavailable)}
@@ -148,12 +219,18 @@ impl HardwareBackend for WindowsBackend{
  fn detect_cpu(&self)->Result<CpuInfo,HardwareError>{Ok(detect_cpu())}
  fn capabilities(&self)->Result<CpuCapabilities,HardwareError>{Ok(CpuCapabilities{load_read:true,frequency_read:true,per_core_frequency_read:true,..CpuCapabilities::default()})}
  fn read_frequency_limits(&self)->Result<Option<FrequencyLimits>,HardwareError>{
-  // Windows frequency policy controls require a separate, validated power-plan backend.
-  // Do not report CPUID or instantaneous frequency as an adjustable range.
-  Ok(None)
+  let (min_value,max_value)=Self::read_power_policy()?;
+  Ok(Some(FrequencyLimits {
+   unit: crate::hardware::ControlUnit::Percent,
+   min_khz:u64::from(min_value), max_khz:u64::from(max_value),
+   hardware_min_khz:0, hardware_max_khz:100,
+  }))
  }
- fn set_frequency_limits(&self,_min_khz:u64,_max_khz:u64)->Result<(),HardwareError>{
-  Err(HardwareError::Unsupported)
+ fn set_frequency_limits(&self,min_khz:u64,max_khz:u64)->Result<(),HardwareError>{
+  if min_khz>100 || max_khz>100 || min_khz>max_khz {
+   return Err(HardwareError::WriteError("Windows processor state values must be in the 0–100% range".into()));
+  }
+  Self::write_power_policy(min_khz as u32,max_khz as u32)
  }
  fn read_snapshot(&self)->Result<CpuSnapshot,HardwareError>{
   let load=self.calculate_load(Self::read_system_times()?);
