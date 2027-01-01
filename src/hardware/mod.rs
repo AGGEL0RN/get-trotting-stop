@@ -49,6 +49,8 @@ pub enum MetricSource {
 pub struct CpuCapabilities {
     pub frequency_read: bool,
     pub frequency_control: bool,
+    /// Windows processor performance-state policy control (percent, not MHz).
+    pub performance_state_control: bool,
     pub voltage_read: bool,
     pub voltage_control: bool,
     pub temperature_read: bool,
