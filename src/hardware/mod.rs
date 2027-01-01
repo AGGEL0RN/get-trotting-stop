@@ -22,6 +22,8 @@ pub struct CpuInfo {
     pub model: String,
     /// Number of logical processors visible to this process, not physical cores.
     pub logical_threads: usize,
+    /// Physical cores reported by CPUID when the processor exposes a reliable value.
+    pub physical_cores: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
