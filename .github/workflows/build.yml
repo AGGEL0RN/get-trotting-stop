@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: "Версия релиза, например v0.1.5"
+        description: "Версия релиза, например v0.2.0"
         required: true
-        default: "v0.1.5"
+        default: "v0.2.0"
         type: string
       source_ref:
         description: "Исходная ветка или тег. Для нового релиза оставь main; для пересборки старого выбери его тег."
