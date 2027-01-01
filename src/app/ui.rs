@@ -16,8 +16,6 @@ pub fn apply_theme(ctx: &egui::Context) {
     style.visuals.widgets.active.rounding = egui::Rounding::same(8.0);
     style.visuals.selection.bg_fill = egui::Color32::from_rgb(45, 112, 177);
     style.interaction.selectable_labels = false;
-    style.visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(42, 61, 83);
-    style.visuals.widgets.active.bg_fill = egui::Color32::from_rgb(47, 105, 165);
     style.visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(53, 65, 82));
     style.visuals.hyperlink_color = egui::Color32::from_rgb(105, 183, 255);
     style.spacing.item_spacing = egui::vec2(9.0, 9.0);
@@ -74,7 +72,9 @@ pub fn paint_animated_background(ctx: &egui::Context, time: f64, enabled: bool, 
         let radius = base * (0.27 + radius_factor) * pulse;
         for step in (1..=28).rev() {
             let scale = step as f32 / 28.0;
-            let alpha = ((5.0 + 31.0 * strength) * (1.0 - scale).powf(0.68)) as u8;
+            let falloff = 1.0 - scale;
+            // Polynomial falloff avoids a per-layer powf while retaining the soft glow profile.
+            let alpha = ((5.0 + 31.0 * strength) * falloff * (0.65 + 0.35 * falloff)) as u8;
             painter.circle_filled(center, radius * scale,
                 egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha));
         }
