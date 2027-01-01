@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 mod ui;
@@ -134,6 +135,10 @@ pub struct GtsApp {
     control_status: Option<String>,
     update_checker: UpdateChecker,
     update_dialog_dismissed: bool,
+    update_install_tx: mpsc::Sender<Result<(), String>>,
+    update_install_rx: mpsc::Receiver<Result<(), String>>,
+    update_installing: bool,
+    update_install_status: Option<String>,
     page: Page,
     page_transition_at: Instant,
     animations_enabled: bool,
@@ -190,6 +195,7 @@ impl GtsApp {
                 _ => None,
             });
         let initial_limits = backend.read_frequency_limits().ok().flatten();
+        let (update_install_tx, update_install_rx) = mpsc::channel();
 
         Self {
             backend,
@@ -210,6 +216,10 @@ impl GtsApp {
             control_status: startup_control_status,
             update_checker: UpdateChecker::new(),
             update_dialog_dismissed: false,
+            update_install_tx,
+            update_install_rx,
+            update_installing: false,
+            update_install_status: None,
             page: Page::Home,
             page_transition_at: Instant::now() - Duration::from_millis(250),
             animations_enabled: storage.and_then(|s| s.get_string("gts_animations_enabled"))
@@ -722,6 +732,25 @@ impl GtsApp {
                 if let Some(url) = &info.linux_download {
                     ui.hyperlink_to("Скачать GTS для Linux x64", url);
                 }
+                let install_url = {
+                    #[cfg(target_os = "windows")]
+                    { info.windows_download.clone() }
+                    #[cfg(target_os = "linux")]
+                    { info.linux_download.clone() }
+                };
+                ui.add_space(10.0);
+                if let Some(url) = install_url {
+                    if ui.add_enabled(!self.update_installing, egui::Button::new(
+                        if self.update_installing { "Загрузка обновления…" } else { "Скачать и установить обновление" }
+                    )).clicked() {
+                        self.update_installing = true;
+                        self.update_install_status = Some("Загружаем официальный пакет. GTS перезапустится после замены файлов.".to_string());
+                        crate::update::download_and_install(url, ctx.clone(), self.update_install_tx.clone());
+                    }
+                }
+                if let Some(status) = &self.update_install_status {
+                    ui.label(status);
+                }
                 ui.add_space(8.0);
                 if ui.button("Позже").clicked() { dismiss = true; }
             });
@@ -751,6 +780,13 @@ impl eframe::App for GtsApp {
         ctx.request_repaint_after(Duration::from_millis(repaint_ms));
         self.update_checker.start(ctx);
         self.update_checker.poll();
+        while let Ok(result) = self.update_install_rx.try_recv() {
+            self.update_installing = false;
+            self.update_install_status = Some(match result {
+                Ok(()) => "Установщик запущен. Приложение закрывается для замены файлов.".to_string(),
+                Err(error) => format!("Не удалось установить обновление: {error}"),
+            });
+        }
 
         // egui may call update() many times per second (input, repaint, window events).
         // Sampling on every frame creates tiny CPU-time deltas and unstable load readings.
