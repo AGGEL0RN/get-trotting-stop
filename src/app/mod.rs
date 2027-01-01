@@ -608,6 +608,17 @@ impl GtsApp {
         Self::section_title(ui, "Настройки", "Параметры приложения Get Trotting Stop");
         ui.label(format!("Версия приложения: {}", env!("CARGO_PKG_VERSION")));
         ui.label(format!("Операционная система: {}", std::env::consts::OS));
+        ui.add_space(8.0);
+        if ui.button("Проверить обновления сейчас").clicked() {
+            self.update_dialog_dismissed = false;
+            self.update_checker.check_now(ui.ctx());
+        }
+        if let Some(info) = self.update_checker.info() {
+            ui.colored_label(egui::Color32::LIGHT_GREEN, format!("Доступна версия {}", info.version));
+            ui.hyperlink_to("Открыть страницу загрузки", &info.release_url);
+        } else if self.update_checker.error().is_none() {
+            ui.small("Проверка обновлений выполняется автоматически при запуске.");
+        }
         animated_switch(ui, "Плавные анимации интерфейса", &mut self.animations_enabled);
         animated_switch(ui, "Бегущая подсветка кнопок", &mut self.glow_enabled);
         animated_switch(ui, "Анимированный мягкий фон", &mut self.background_enabled);
