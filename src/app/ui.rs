@@ -48,30 +48,40 @@ pub fn load_meter(ui: &mut egui::Ui, value: Option<f32>, animate: bool) {
 pub fn paint_animated_background(ctx: &egui::Context, time: f64, enabled: bool, intensity: f32) {
     let screen = ctx.input(|input| input.screen_rect());
     let painter = ctx.layer_painter(egui::LayerId::background());
-    painter.rect_filled(screen, 0.0, egui::Color32::from_rgb(15, 19, 28));
+    painter.rect_filled(screen, 0.0, egui::Color32::from_rgb(13, 17, 26));
     if !enabled { return; }
+
     let strength = (intensity / 100.0).clamp(0.0, 1.0);
-    let phase = time as f32 * 0.10;
+    let phase = time as f32 * 0.075;
     let width = screen.width().max(1.0);
     let height = screen.height().max(1.0);
+    let base = width.min(height);
     let blobs = [
-        (0.18, 0.22, 0.0_f32, egui::Color32::from_rgba_unmultiplied(35, 91, 150, (25.0 + 34.0 * strength) as u8)),
-        (0.78, 0.30, 2.1_f32, egui::Color32::from_rgba_unmultiplied(65, 54, 133, (18.0 + 28.0 * strength) as u8)),
-        (0.52, 0.88, 4.2_f32, egui::Color32::from_rgba_unmultiplied(24, 112, 111, (15.0 + 24.0 * strength) as u8)),
+        (0.16, 0.18, 0.0_f32, 0.075_f32, egui::Color32::from_rgb(36, 112, 190)),
+        (0.82, 0.24, 2.0_f32, 0.060_f32, egui::Color32::from_rgb(105, 76, 190)),
+        (0.58, 0.88, 4.1_f32, 0.055_f32, egui::Color32::from_rgb(27, 145, 137)),
+        (0.94, 0.78, 5.2_f32, 0.040_f32, egui::Color32::from_rgb(54, 105, 160)),
     ];
-    for (x, y, offset, color) in blobs {
-        let drift_x = (phase + offset).sin() * width * 0.055;
-        let drift_y = (phase * 0.8 + offset).cos() * height * 0.045;
-        let center = egui::pos2(screen.left() + width * x + drift_x, screen.top() + height * y + drift_y);
-        let radius = width.min(height) * 0.42;
-        for step in (1..=12).rev() {
-            let scale = step as f32 / 12.0;
-            let alpha = (color.a() as f32 * (1.0 - scale) * 0.22) as u8;
-            painter.circle_filled(center, radius * scale, egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha));
+
+    for (x, y, offset, radius_factor, color) in blobs {
+        let drift_x = (phase + offset).sin() * width * 0.075;
+        let drift_y = (phase * 0.78 + offset).cos() * height * 0.065;
+        let center = egui::pos2(
+            screen.left() + width * x + drift_x,
+            screen.top() + height * y + drift_y,
+        );
+        let radius = base * (0.30 + radius_factor);
+        for step in (1..=24).rev() {
+            let scale = step as f32 / 24.0;
+            let alpha = ((8.0 + 34.0 * strength) * (1.0 - scale).powf(0.72)) as u8;
+            painter.circle_filled(
+                center,
+                radius * scale,
+                egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha),
+            );
         }
     }
 }
-
 /// Returns a visually smoothed value without changing the underlying sensor sample.
 pub fn smooth_value(ctx: &egui::Context, id: egui::Id, target: f32, seconds: f32) -> f32 {
     ctx.animate_value_with_time(id, target, seconds.max(0.01))
