@@ -96,8 +96,8 @@ mod profile_tests {
     fn invalid_profiles_are_filtered_out() {
         let profiles = vec![
             AppProfile { name: "Valid".to_string(), refresh_interval_ms: 500, animations_enabled: true, glow_enabled: true, animation_intensity: 70.0, cpu_min_khz: None, cpu_max_khz: None },
-            AppProfile { name: "Invalid interval".to_string(), refresh_interval_ms: 0, animations_enabled: true, glow_enabled: true, animation_intensity: 70.0 },
-            AppProfile { name: "   ".to_string(), refresh_interval_ms: 1000, animations_enabled: true, glow_enabled: true, animation_intensity: 70.0 },
+            AppProfile { name: "Invalid interval".to_string(), refresh_interval_ms: 0, animations_enabled: true, glow_enabled: true, animation_intensity: 70.0, cpu_min_khz: None, cpu_max_khz: None },
+            AppProfile { name: "   ".to_string(), refresh_interval_ms: 1000, animations_enabled: true, glow_enabled: true, animation_intensity: 70.0, cpu_min_khz: None, cpu_max_khz: None },
         ];
         let sanitized = sanitize_profiles(profiles);
         assert_eq!(sanitized.len(), 1);
