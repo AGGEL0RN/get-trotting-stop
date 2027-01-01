@@ -1,4 +1,7 @@
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+
+mod ui;
 
 use eframe::egui;
 use serde::{Deserialize, Serialize};
@@ -84,6 +87,8 @@ pub struct GtsApp {
     update_checker: UpdateChecker,
     update_dialog_dismissed: bool,
     page: Page,
+    animations_enabled: bool,
+    load_history: VecDeque<f32>,
 }
 
 impl GtsApp {
@@ -142,6 +147,9 @@ impl GtsApp {
             update_checker: UpdateChecker::new(),
             update_dialog_dismissed: false,
             page: Page::Home,
+            animations_enabled: storage.and_then(|s| s.get_string("gts_animations_enabled"))
+                .map(|v| v != "false").unwrap_or(true),
+            load_history: VecDeque::with_capacity(120),
         }
     }
 
@@ -253,6 +261,45 @@ impl GtsApp {
             Self::metric_card(&mut columns[1], "ЗАГРУЗКА CPU", load, "Общая загрузка процессора");
             Self::metric_card(&mut columns[2], "ТЕМПЕРАТУРА", temperature, "Если доступен датчик");
         });
+        ui.add_space(12.0);
+        egui::Frame::group(ui.style())
+            .fill(egui::Color32::from_rgb(27, 33, 43))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(47, 59, 76)))
+            .rounding(egui::Rounding::same(12.0))
+            .inner_margin(egui::Margin::same(15.0))
+            .show(ui, |ui| ui::load_meter(ui, snapshot.and_then(|s| s.load_percent), self.animations_enabled));
+
+        ui.add_space(10.0);
+        egui::Frame::group(ui.style())
+            .fill(egui::Color32::from_rgb(27, 33, 43))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(47, 59, 76)))
+            .rounding(egui::Rounding::same(12.0))
+            .inner_margin(egui::Margin::same(15.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong("История загрузки");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(egui::RichText::new("ПОСЛЕДНИЕ 2 МИНУТЫ").size(9.0).color(egui::Color32::GRAY));
+                    });
+                });
+                let desired = egui::vec2(ui.available_width(), 92.0);
+                let (rect, _) = ui.allocate_exact_size(desired, egui::Sense::hover());
+                let painter = ui.painter_at(rect);
+                for i in 0..=4 {
+                    let y = rect.top() + rect.height() * i as f32 / 4.0;
+                    painter.line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], egui::Stroke::new(1.0, egui::Color32::from_gray(48)));
+                }
+                if self.load_history.len() > 1 {
+                    let points: Vec<egui::Pos2> = self.load_history.iter().enumerate().map(|(i, value)| {
+                        let x = rect.left() + rect.width() * i as f32 / 119.0;
+                        let y = rect.bottom() - rect.height() * value.clamp(0.0, 100.0) / 100.0;
+                        egui::pos2(x, y)
+                    }).collect();
+                    painter.add(egui::Shape::line(points, egui::Stroke::new(2.0, egui::Color32::from_rgb(82, 177, 235))));
+                } else {
+                    painter.text(rect.center(), egui::Align2::CENTER_CENTER, "Собираем историю показаний…", egui::FontId::proportional(11.0), egui::Color32::GRAY);
+                }
+            });
 
         ui.add_space(18.0);
         ui.label(egui::RichText::new("ВОЗМОЖНОСТИ").size(10.0).strong().color(egui::Color32::GRAY));
@@ -458,6 +505,9 @@ impl GtsApp {
                 });
         });
         ui.label("Настройка влияет на частоту опроса датчиков и обновления показаний.");
+        ui.add_space(12.0);
+        ui.checkbox(&mut self.animations_enabled, "Плавные анимации интерфейса");
+        ui.label("Отключите анимации, если предпочитаете статичный интерфейс или хотите сократить лишние перерисовки.");
         ui.label("Мониторинг работает в режиме чтения. Изменение ограничений CPU доступно отдельно и только там, где его поддерживает системный интерфейс.");
     }
 
@@ -501,13 +551,15 @@ impl Default for GtsApp {
 impl eframe::App for GtsApp {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         storage.set_string("gts_refresh_interval_ms", self.refresh_interval_ms.to_string());
+        storage.set_string("gts_animations_enabled", self.animations_enabled.to_string());
         if let Ok(json) = serde_json::to_string(&self.profiles) { storage.set_string("gts_profiles", json); }
         if let Some(name) = &self.active_profile { storage.set_string("gts_active_profile", name.clone()); }
         else { storage.set_string("gts_active_profile", String::new()); }
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        ctx.request_repaint_after(Duration::from_millis(self.refresh_interval_ms));
+        let repaint_ms = if self.animations_enabled { self.refresh_interval_ms.min(33) } else { self.refresh_interval_ms };
+        ctx.request_repaint_after(Duration::from_millis(repaint_ms));
         self.update_checker.start(ctx);
         self.update_checker.poll();
 
@@ -516,18 +568,19 @@ impl eframe::App for GtsApp {
         if self.last_sample_at.elapsed() >= Duration::from_millis(self.refresh_interval_ms) {
             self.last_sample_at = Instant::now();
             match self.backend.read_snapshot() {
-                Ok(snapshot) => { self.last_snapshot = Some(snapshot); self.last_error = None; }
+                Ok(snapshot) => {
+                    if let Some(load) = snapshot.load_percent.filter(|v| v.is_finite()) {
+                        if self.load_history.len() == 120 { self.load_history.pop_front(); }
+                        self.load_history.push_back(load.clamp(0.0, 100.0));
+                    }
+                    self.last_snapshot = Some(snapshot);
+                    self.last_error = None;
+                }
                 Err(error) => self.last_error = Some(error.to_string()),
             }
         }
 
-        let mut visuals = egui::Visuals::dark();
-        visuals.window_fill = egui::Color32::from_rgb(25, 28, 36);
-        visuals.panel_fill = egui::Color32::from_rgb(24, 27, 34);
-        visuals.extreme_bg_color = egui::Color32::from_rgb(17, 19, 25);
-        visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(35, 40, 50);
-        visuals.selection.bg_fill = egui::Color32::from_rgb(48, 91, 150);
-        ctx.set_visuals(visuals);
+        ui::apply_theme(ctx);
 
         self.show_sidebar(ctx);
 
