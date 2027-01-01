@@ -1,39 +1,35 @@
 # Building Get Trotting Stop
 
-## Supported release builds
+## Release builds
 
 GitHub Actions builds GTS for Windows x64 and Linux x64.
 
 1. Open **Actions → Build GTS**.
 2. Select **Run workflow**.
-3. Choose the source branch or tag and the application version.
-4. Leave **Publish GitHub Release** disabled when you only want to validate builds.
-5. Download the Windows and Linux artifacts after the workflow completes.
+3. Set the source ref to the branch or tag to build.
+4. Set the release version (for example, `v0.2.0`).
+5. Keep **Publish GitHub Release** disabled for validation builds. Enable it only when the source has passed both platform jobs and the release notes file exists.
 
-A GitHub Release is published only when the explicit publish option is enabled for a manual run, or when a version tag is pushed. Rust and Cargo are required on the build runner, not on end-user systems.
+The workflow runs `cargo test --all-targets`, builds both platforms, packages portable ZIP files and optionally publishes a GitHub Release.
 
-## Build locally
-
-Install the stable Rust toolchain, then run:
+## Local build
 
 ```bash
 cargo check
-cargo test
+cargo test --all-targets
 cargo build --release
 ```
 
-The executable is written to `target/release/`.
-
 ## Platform support and limitations
 
-GTS currently targets Windows x64 and Linux x64. The application provides CPU identification and monitoring. Linux can also change the minimum and maximum CPU frequency limits when a writable CPUFreq policy is exposed. Available measurements and controls depend on the operating system, kernel, hardware and exposed interfaces.
+GTS targets Windows x64 and Linux x64. Read-only monitoring does not require administrator privileges. Hardware readings depend on the operating system, CPU, drivers and exposed interfaces.
 
-The current profile system saves and restores the monitoring refresh interval. It does not yet apply CPU frequency, voltage or power-limit settings.
+- Windows: overall and per-logical-processor load, estimated effective frequency and a reported-frequency fallback. Windows CPU temperature and physical core topology are not currently guaranteed by the built-in backend.
+- Linux: per-logical-processor load, frequency where CPUFreq is exposed, physical package/core IDs from sysfs, and temperature where a recognized hwmon driver exposes it.
+- Linux CPU frequency limit control uses writable CPUFreq policy files and normally requires root privileges. The kernel driver may reject unsupported values; GTS validates ranges and attempts rollback after a failed multi-step update.
+- Windows CPU frequency in MHz is not directly controlled. Do not interpret Windows power-plan percentage limits as a fixed MHz frequency.
+- Voltage control and power-limit control are not implemented. GTS does not write MSRs or install a kernel driver.
 
-Linux CPU frequency limit control uses the kernel CPUFreq policy files for CPU 0's policy (typically shared by the CPUs in that policy). It validates requested values against the hardware-reported minimum and maximum. Writing these files normally requires root privileges. If a write fails, GTS attempts to restore the previous limits.
+## Updating
 
-Windows CPU frequency control is not implemented yet. Voltage control and power-limit control are not implemented on either platform. GTS does not write MSRs or install a kernel driver.
-
-Windows CPU temperature and Windows physical package/core mapping are not currently provided by the built-in backend. Linux temperature and frequency availability depend on the active kernel driver and sysfs/hwmon interfaces.
-
-The executable is an application, not a hardware driver. Read-only monitoring does not require administrator privileges. Applying Linux CPUFreq limits normally requires root privileges; without them, GTS displays the system permission error.
+GTS checks the latest GitHub Release and provides the release notes and platform download link. The current portable release flow does not replace a running executable automatically; close GTS before replacing it with the downloaded package.
