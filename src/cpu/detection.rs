@@ -18,5 +18,10 @@ pub fn detect_cpu() -> CpuInfo {
     let logical_threads = std::thread::available_parallelism()
         .map(|count| count.get())
         .unwrap_or(1);
-    CpuInfo { vendor, model, logical_threads }
+    // CPUID leaf 1 reports the physical core count for processors that expose it.
+    // Treat zero/unknown values as unavailable rather than guessing from thread count.
+    let physical_cores = cpuid.get_feature_info()
+        .map(|features| usize::from(features.cores_per_package()))
+        .filter(|count| *count > 0);
+    CpuInfo { vendor, model, logical_threads, physical_cores }
 }
