@@ -44,42 +44,84 @@ pub fn load_meter(ui: &mut egui::Ui, value: Option<f32>, animate: bool) {
     ui.add(bar);
 }
 
-/// Paints a low-contrast, slowly moving ambient background behind the application.
+/// Paints a layered ambient background with drifting light, fine grid and floating particles.
 pub fn paint_animated_background(ctx: &egui::Context, time: f64, enabled: bool, intensity: f32) {
     let screen = ctx.input(|input| input.screen_rect());
     let painter = ctx.layer_painter(egui::LayerId::background());
-    painter.rect_filled(screen, 0.0, egui::Color32::from_rgb(13, 17, 26));
+    painter.rect_filled(screen, 0.0, egui::Color32::from_rgb(12, 16, 25));
     if !enabled { return; }
 
     let strength = (intensity / 100.0).clamp(0.0, 1.0);
-    let phase = time as f32 * 0.075;
+    let t = time as f32;
     let width = screen.width().max(1.0);
     let height = screen.height().max(1.0);
     let base = width.min(height);
-    let blobs = [
-        (0.16, 0.18, 0.0_f32, 0.075_f32, egui::Color32::from_rgb(36, 112, 190)),
-        (0.82, 0.24, 2.0_f32, 0.060_f32, egui::Color32::from_rgb(105, 76, 190)),
-        (0.58, 0.88, 4.1_f32, 0.055_f32, egui::Color32::from_rgb(27, 145, 137)),
-        (0.94, 0.78, 5.2_f32, 0.040_f32, egui::Color32::from_rgb(54, 105, 160)),
-    ];
+    let phase = t * 0.11;
 
+    // Soft, slowly drifting light fields.
+    let blobs = [
+        (0.13, 0.16, 0.0_f32, 0.09_f32, egui::Color32::from_rgb(35, 112, 205)),
+        (0.82, 0.19, 2.0_f32, 0.08_f32, egui::Color32::from_rgb(112, 75, 205)),
+        (0.56, 0.88, 4.1_f32, 0.07_f32, egui::Color32::from_rgb(20, 150, 145)),
+        (0.96, 0.76, 5.2_f32, 0.06_f32, egui::Color32::from_rgb(48, 105, 175)),
+        (0.34, 0.54, 1.4_f32, 0.035_f32, egui::Color32::from_rgb(35, 75, 145)),
+    ];
     for (x, y, offset, radius_factor, color) in blobs {
-        let drift_x = (phase + offset).sin() * width * 0.075;
-        let drift_y = (phase * 0.78 + offset).cos() * height * 0.065;
-        let center = egui::pos2(
-            screen.left() + width * x + drift_x,
-            screen.top() + height * y + drift_y,
-        );
-        let radius = base * (0.30 + radius_factor);
-        for step in (1..=24).rev() {
-            let scale = step as f32 / 24.0;
-            let alpha = ((8.0 + 34.0 * strength) * (1.0 - scale).powf(0.72)) as u8;
-            painter.circle_filled(
-                center,
-                radius * scale,
-                egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha),
-            );
+        let drift_x = (phase + offset).sin() * width * 0.085;
+        let drift_y = (phase * 0.73 + offset).cos() * height * 0.075;
+        let center = egui::pos2(screen.left() + width * x + drift_x, screen.top() + height * y + drift_y);
+        let pulse = 0.92 + 0.08 * (t * 0.38 + offset).sin();
+        let radius = base * (0.27 + radius_factor) * pulse;
+        for step in (1..=28).rev() {
+            let scale = step as f32 / 28.0;
+            let alpha = ((5.0 + 31.0 * strength) * (1.0 - scale).powf(0.68)) as u8;
+            painter.circle_filled(center, radius * scale,
+                egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha));
         }
+    }
+
+    // Thin moving diagonal light bands add depth without obscuring text.
+    for band in 0..3 {
+        let offset = (t * (0.045 + band as f32 * 0.012) + band as f32 * 0.37).sin();
+        let x = screen.left() + width * (0.18 + band as f32 * 0.31) + offset * width * 0.12;
+        let alpha = (5.0 + strength * 11.0) as u8;
+        painter.line_segment(
+            [egui::pos2(x, screen.top()), egui::pos2(x - height * 0.34, screen.bottom())],
+            egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(100, 175, 245, alpha)),
+        );
+    }
+
+    // A restrained field of drifting particles.
+    for i in 0..22 {
+        let seed = i as f32;
+        let x_phase = t * (0.045 + (i % 5) as f32 * 0.009) + seed * 1.73;
+        let y_phase = t * (0.035 + (i % 4) as f32 * 0.008) + seed * 2.31;
+        let x = screen.left() + width * (0.04 + ((seed * 0.173).sin() * 0.5 + 0.5) * 0.92)
+            + x_phase.sin() * 17.0;
+        let y = screen.top() + height * (0.05 + ((seed * 0.119).cos() * 0.5 + 0.5) * 0.90)
+            + y_phase.cos() * 13.0;
+        let twinkle = (0.5 + 0.5 * (t * 0.9 + seed).sin()) * strength;
+        let alpha = (10.0 + 95.0 * twinkle) as u8;
+        let radius = 1.0 + 1.25 * twinkle;
+        painter.circle_filled(egui::pos2(x, y), radius,
+            egui::Color32::from_rgba_unmultiplied(130, 195, 255, alpha));
+    }
+
+    // Two faint orbital arcs around the visual center.
+    let center = egui::pos2(screen.center().x, screen.center().y);
+    for ring in 0..2 {
+        let radius = base * (0.28 + ring as f32 * 0.12);
+        let rotation = t * (0.035 + ring as f32 * 0.018) * if ring == 0 { 1.0 } else { -1.0 };
+        let mut points = Vec::with_capacity(65);
+        for i in 0..=64 {
+            let angle = rotation + i as f32 / 64.0 * std::f32::consts::TAU;
+            let wobble = 1.0 + 0.025 * (angle * 3.0 + t * 0.2).sin();
+            points.push(egui::pos2(center.x + angle.cos() * radius * wobble,
+                center.y + angle.sin() * radius * 0.52 * wobble));
+        }
+        let alpha = (5.0 + strength * 13.0) as u8;
+        painter.add(egui::Shape::line(points, egui::Stroke::new(1.0,
+            egui::Color32::from_rgba_unmultiplied(85, 155, 225, alpha))));
     }
 }
 /// Returns a visually smoothed value without changing the underlying sensor sample.
