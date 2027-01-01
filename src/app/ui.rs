@@ -4,7 +4,7 @@ pub fn apply_theme(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
     style.visuals = egui::Visuals::dark();
     style.visuals.window_fill = egui::Color32::from_rgb(25, 29, 38);
-    style.visuals.panel_fill = egui::Color32::from_rgb(20, 24, 32);
+    style.visuals.panel_fill = egui::Color32::from_rgba_unmultiplied(20, 24, 32, 226);
     style.visuals.extreme_bg_color = egui::Color32::from_rgb(14, 17, 24);
     style.visuals.faint_bg_color = egui::Color32::from_rgb(29, 34, 44);
     style.visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(30, 36, 47);
