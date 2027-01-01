@@ -7,6 +7,17 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 use crate::hardware::{HardwareBackend, MetricSource};
 use crate::update::{UpdateChecker, UpdateInfo};
+fn animated_switch(ui: &mut egui::Ui, label: &str, value: &mut bool) {
+ ui.horizontal(|ui| { ui.label(label); ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui| {
+ let (r,response)=ui.allocate_exact_size(egui::vec2(54.0,28.0),egui::Sense::click()); if response.clicked(){*value=!*value;}
+ let t=ui.ctx().animate_bool(response.id,*value); let off=egui::Color32::from_rgb(63,70,83); let on=egui::Color32::from_rgb(40,175,105);
+ let mix=|a:u8,b:u8| (a as f32+(b as f32-a as f32)*t) as u8;
+ let color=egui::Color32::from_rgb(mix(off.r(),on.r()),mix(off.g(),on.g()),mix(off.b(),on.b()));
+ ui.painter().rect_filled(r,egui::Rounding::same(14.0),color); let x=egui::lerp((r.left()+14.0)..=(r.right()-14.0),t);
+ ui.painter().circle_filled(egui::pos2(x,r.center().y),11.0,egui::Color32::WHITE);
+ }); });
+}
+
 fn draw_cpu_chip(ui: &mut egui::Ui) {
  let (rect, _) = ui.allocate_exact_size(egui::vec2(48.0,48.0),egui::Sense::hover());
  let p=ui.painter(); let r=egui::Rect::from_center_size(rect.center(),egui::vec2(32.0,32.0));
@@ -536,7 +547,9 @@ impl GtsApp {
         });
         ui.label("Настройка влияет на частоту опроса датчиков и обновления показаний.");
         ui.add_space(12.0);
-        ui.checkbox(&mut self.animations_enabled, "Плавные анимации интерфейса");
+        animated_switch(ui, "Плавные анимации интерфейса", &mut self.animations_enabled);
+        animated_switch(ui, "Бегущая подсветка кнопок", &mut self.glow_enabled);
+        ui.add(egui::Slider::new(&mut self.animation_intensity, 10.0..=100.0).text("Интенсивность анимации").suffix(" %"));
         ui.add(egui::Slider::new(&mut self.refresh_interval_ms, 100..=5000).step_by(100.0).suffix(" мс").text("Частота обновления"));
         ui.label("Новый интервал: от 100 мс до 5 секунд.");
         ui.label("Отключите анимации, если предпочитаете статичный интерфейс или хотите сократить лишние перерисовки.");
