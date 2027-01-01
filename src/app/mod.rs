@@ -963,7 +963,7 @@ impl eframe::App for GtsApp {
                         let time=ui.input(|input|input.time) as f32;
                         let pulse=if self.animations_enabled {0.5+0.5*(time*2.0).sin()} else {0.0};
                         let alpha=(150.0+105.0*pulse) as u8;
-                        ui.painter().circle_filled(ui.cursor().min+egui::vec2(5.0,ui.text_style_height(&egui::TextStyle::Body)*0.5),3.0+pulse,egui::Color32::from_rgba_unmultiplied(100,220,155,alpha));
+                        ui.painter().circle_filled(ui.cursor().min+egui::vec2(5.0,9.0),3.0+pulse,egui::Color32::from_rgba_unmultiplied(100,220,155,alpha));
                         ui.label(egui::RichText::new("СИСТЕМА АКТИВНА").size(10.0).color(egui::Color32::from_rgb(115,205,155)));
                     });
                 });
