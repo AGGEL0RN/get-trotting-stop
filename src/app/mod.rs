@@ -204,6 +204,8 @@ impl GtsApp {
         let startup_control_status = active_profile.as_ref()
             .and_then(|name| profiles.iter().find(|profile| &profile.name == name))
             .and_then(|profile| match (profile.cpu_min_khz, profile.cpu_max_khz) {
+                (Some(min), Some(max)) if backend.platform() == crate::hardware::Platform::Windows && min != 0 && max <= 100 =>
+                    Some("Сохранённый профиль использует старые проценты CPU; они не применены как MHz.".to_string()),
                 (Some(min), Some(max)) => Some(match backend.set_frequency_limits(min, max) {
                     Ok(()) => "Ограничения CPU из активного профиля восстановлены.".to_string(),
                     Err(error) => format!("Активный профиль загружен, но ограничения CPU не применены: {error}"),
@@ -752,11 +754,15 @@ impl GtsApp {
                 if let (Some(min), Some(max)) = (profile.cpu_min_khz, profile.cpu_max_khz) {
                     self.control_min_khz = min;
                     self.control_max_khz = max;
-                    self.control_min_input = if self.backend.platform() == crate::hardware::Platform::Windows { String::new() } else { (min / 1000).to_string() };
+                    self.control_min_input = if self.backend.platform() == crate::hardware::Platform::Windows { "0".to_string() } else { (min / 1000).to_string() };
                     self.control_max_input = if self.backend.platform() == crate::hardware::Platform::Windows { max.to_string() } else { (max / 1000).to_string() };
-                    self.control_status = Some(match self.backend.set_frequency_limits(min, max) {
-                        Ok(()) => "Ограничения CPU из профиля применены.".to_string(),
-                        Err(error) => format!("Профиль загружен, но ограничения CPU не применены: {error}"),
+                    self.control_status = Some(if self.backend.platform() == crate::hardware::Platform::Windows && min != 0 && max <= 100 {
+                        "Старый профиль содержит проценты CPU; они не применены как MHz. Пересохрани профиль после настройки.".to_string()
+                    } else {
+                        match self.backend.set_frequency_limits(min, max) {
+                            Ok(()) => "Ограничения CPU из профиля применены.".to_string(),
+                            Err(error) => format!("Профиль загружен, но ограничения CPU не применены: {error}"),
+                        }
                     });
                 }
                 self.active_profile = Some(name);
