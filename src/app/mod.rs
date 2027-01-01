@@ -119,6 +119,7 @@ pub struct GtsApp {
     cpu_name: String,
     vendor_name: String,
     logical_threads: usize,
+    physical_cores: Option<usize>,
     last_snapshot: Option<crate::hardware::CpuSnapshot>,
     last_error: Option<String>,
     last_sample_at: Instant,
@@ -150,7 +151,7 @@ impl GtsApp {
         #[cfg(not(any(target_os = "windows", target_os = "linux")))]
         compile_error!("GTS currently supports Windows and Linux targets only");
 
-        let (cpu_name, vendor_name, logical_threads) = match backend.detect_cpu() {
+        let (cpu_name, vendor_name, logical_threads, physical_cores) = match backend.detect_cpu() {
             Ok(info) => (
                 info.model,
                 match info.vendor {
@@ -159,8 +160,9 @@ impl GtsApp {
                     crate::hardware::CpuVendor::Unknown(value) => value,
                 },
                 info.logical_threads,
+                info.physical_cores,
             ),
-            Err(_) => ("Не удалось определить CPU".to_string(), "Unknown".to_string(), 0),
+            Err(_) => ("Не удалось определить CPU".to_string(), "Unknown".to_string(), 0, None),
         };
 
         let profiles = storage.and_then(|s| s.get_string("gts_profiles"))
@@ -192,6 +194,7 @@ impl GtsApp {
             cpu_name,
             vendor_name,
             logical_threads,
+            physical_cores,
             last_snapshot: None,
             last_error: None,
             // Force an initial sample; subsequent reads are limited to one per second.
@@ -308,7 +311,10 @@ impl GtsApp {
                     draw_cpu_chip(ui);
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new(&self.cpu_name).size(18.0).strong());
-                        ui.label(format!("{} • {} логических потоков", self.vendor_name, self.logical_threads));
+                        let topology = self.physical_cores
+                            .map(|cores| format!("{cores} физических ядер • {} логических потоков", self.logical_threads))
+                            .unwrap_or_else(|| format!("Физические ядра: Н/Д • {} логических потоков", self.logical_threads));
+                        ui.label(format!("{} • {topology}", self.vendor_name));
                     });
                 });
             });
@@ -408,6 +414,12 @@ impl GtsApp {
         Self::section_title(ui, "Мониторинг", "Доступные аппаратные показатели и источники измерений");
         if let Some(snapshot) = &self.last_snapshot {
             egui::Grid::new("gts_monitoring_grid").num_columns(2).spacing([24.0, 12.0]).show(ui, |ui| {
+                ui.label("Физические ядра");
+                ui.label(self.physical_cores.map(|v| v.to_string()).unwrap_or_else(|| "Не сообщает CPUID".into()));
+                ui.end_row();
+                ui.label("Логические потоки");
+                ui.label(self.logical_threads.to_string());
+                ui.end_row();
                 ui.label("Частота CPU");
                 ui.label(snapshot.frequency_mhz.map(|v| format!("{v} MHz")).unwrap_or_else(|| "Недоступна".into()));
                 ui.end_row();
@@ -425,6 +437,16 @@ impl GtsApp {
                 ui.end_row();
                 ui.label("Температура CPU");
                 ui.label(snapshot.temperature_c.map(|v| format!("{v:.1} °C")).unwrap_or_else(|| "Датчик не обнаружен".into()));
+                ui.end_row();
+                ui.label("Минимальная частота");
+                ui.label(self.backend.read_frequency_limits().ok().flatten()
+                    .map(|limits| format!("{} MHz (текущий лимит)", limits.min_khz / 1000))
+                    .unwrap_or_else(|| "ОС не предоставляет".into()));
+                ui.end_row();
+                ui.label("Максимальная частота");
+                ui.label(self.backend.read_frequency_limits().ok().flatten()
+                    .map(|limits| format!("{} MHz (текущий лимит)", limits.max_khz / 1000))
+                    .unwrap_or_else(|| "ОС не предоставляет".into()));
                 ui.end_row();
             });
 
@@ -510,7 +532,7 @@ impl GtsApp {
 
     fn show_profiles(&mut self, ui: &mut egui::Ui) {
         Self::section_title(ui, "Профили", "Сохранение и переключение доступных настроек GTS");
-        ui.label("Профили сохраняют интервал мониторинга. Ограничения CPU пока не входят в профиль: они задаются отдельно через системный интерфейс и могут зависеть от текущего плана питания или драйвера.");
+        ui.label("Профили сохраняют интервал мониторинга, параметры интерфейса и доступные ограничения CPU. Ограничения применяются только при поддержке системного backend и могут требовать прав администратора.");
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             ui.label("Название:");
