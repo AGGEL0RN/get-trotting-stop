@@ -49,7 +49,7 @@ pub enum MetricSource {
 pub struct CpuCapabilities {
     pub frequency_read: bool,
     pub frequency_control: bool,
-    /// Windows processor performance-state policy control (percent, not MHz).
+    /// Legacy processor performance-state control capability; GTS uses native MHz caps where available.
     pub performance_state_control: bool,
     pub voltage_read: bool,
     pub voltage_control: bool,
@@ -76,7 +76,7 @@ pub struct CoreSnapshot {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ControlUnit { Kilohertz, Percent }
+pub enum ControlUnit { Kilohertz, Megahertz, Percent }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FrequencyLimits {
