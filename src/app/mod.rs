@@ -22,7 +22,7 @@ struct AppProfile {
 impl AppProfile {
     fn is_valid(&self) -> bool {
         !self.name.trim().is_empty()
-            && [250, 500, 1000, 2000, 5000].contains(&self.refresh_interval_ms)
+            && [100, 250, 500, 1000, 2000, 5000].contains(&self.refresh_interval_ms)
     }
 }
 
@@ -88,6 +88,8 @@ pub struct GtsApp {
     update_dialog_dismissed: bool,
     page: Page,
     animations_enabled: bool,
+    glow_enabled: bool,
+    animation_intensity: f32,
     load_history: VecDeque<f32>,
 }
 
@@ -149,6 +151,8 @@ impl GtsApp {
             page: Page::Home,
             animations_enabled: storage.and_then(|s| s.get_string("gts_animations_enabled"))
                 .map(|v| v != "false").unwrap_or(true),
+            glow_enabled: storage.and_then(|s| s.get_string("gts_glow_enabled")).map(|v| v != "false").unwrap_or(true),
+            animation_intensity: storage.and_then(|s| s.get_string("gts_animation_intensity")).and_then(|v| v.parse::<f32>().ok()).unwrap_or(70.0),
             load_history: VecDeque::with_capacity(120),
         }
     }
@@ -562,7 +566,7 @@ impl eframe::App for GtsApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        let repaint_ms = if self.animations_enabled { self.refresh_interval_ms.min(33) } else { self.refresh_interval_ms };
+        let repaint_ms = if self.animations_enabled { 16 } else { self.refresh_interval_ms };
         ctx.request_repaint_after(Duration::from_millis(repaint_ms));
         self.update_checker.start(ctx);
         self.update_checker.poll();
