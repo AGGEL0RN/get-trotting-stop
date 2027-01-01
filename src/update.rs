@@ -91,6 +91,14 @@ impl UpdateChecker {
         });
     }
 
+    /// Starts a fresh manual check, allowing users to retry after an earlier result or error.
+    pub fn check_now(&mut self, ctx: &egui::Context) {
+        self.started = false;
+        self.info = None;
+        self.error = None;
+        self.start(ctx);
+    }
+
     pub fn poll(&mut self) {
         loop {
             match self.receiver.try_recv() {
