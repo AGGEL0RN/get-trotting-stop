@@ -76,7 +76,7 @@ pub struct CoreSnapshot {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ControlUnit { Kilohertz, Megahertz, Percent }
+pub enum ControlUnit { Kilohertz, Megahertz }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FrequencyLimits {
