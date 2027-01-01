@@ -7,6 +7,40 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 use crate::hardware::{HardwareBackend, MetricSource};
 use crate::update::{UpdateChecker, UpdateInfo};
+fn animated_switch(ui: &mut egui::Ui, label: &str, value: &mut bool) {
+ ui.horizontal(|ui| { ui.label(label); ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui| {
+ let (r,response)=ui.allocate_exact_size(egui::vec2(54.0,28.0),egui::Sense::click()); if response.clicked(){*value=!*value;}
+ let t=ui.ctx().animate_bool(response.id,*value); let off=egui::Color32::from_rgb(63,70,83); let on=egui::Color32::from_rgb(40,175,105);
+ let mix=|a:u8,b:u8| (a as f32+(b as f32-a as f32)*t) as u8;
+ let color=egui::Color32::from_rgb(mix(off.r(),on.r()),mix(off.g(),on.g()),mix(off.b(),on.b()));
+ ui.painter().rect_filled(r,egui::Rounding::same(14.0),color); let x=egui::lerp((r.left()+14.0)..=(r.right()-14.0),t);
+ ui.painter().circle_filled(egui::pos2(x,r.center().y),11.0,egui::Color32::WHITE);
+ }); });
+}
+
+fn draw_cpu_chip(ui: &mut egui::Ui) {
+ let (rect, _) = ui.allocate_exact_size(egui::vec2(48.0,48.0),egui::Sense::hover());
+ let p=ui.painter(); let r=egui::Rect::from_center_size(rect.center(),egui::vec2(32.0,32.0));
+ let blue=egui::Color32::from_rgb(100,175,255);
+ p.rect_filled(r,egui::Rounding::same(5.0),egui::Color32::from_rgb(35,75,120));
+ p.rect_stroke(r,egui::Rounding::same(5.0),egui::Stroke::new(1.5,blue));
+ p.rect_filled(r.shrink(8.0),egui::Rounding::same(2.0),blue);
+ for i in 0..4 { let d=-9.0+i as f32*6.0; let x=r.center().x+d; let y=r.center().y+d;
+ p.line_segment([egui::pos2(x,r.top()-4.0),egui::pos2(x,r.top())],egui::Stroke::new(2.0,blue));
+ p.line_segment([egui::pos2(x,r.bottom()),egui::pos2(x,r.bottom()+4.0)],egui::Stroke::new(2.0,blue));
+ p.line_segment([egui::pos2(r.left()-4.0,y),egui::pos2(r.left(),y)],egui::Stroke::new(2.0,blue));
+ p.line_segment([egui::pos2(r.right(),y),egui::pos2(r.right()+4.0,y)],egui::Stroke::new(2.0,blue)); }
+}
+
+fn paint_running_border(ui: &egui::Ui, rect: egui::Rect, phase: f32, intensity: f32) {
+ let perimeter=2.0*(rect.width()+rect.height());
+ let point=|d:f32| { let d=d.rem_euclid(perimeter); if d<rect.width(){egui::pos2(rect.left()+d,rect.top())} else if d<rect.width()+rect.height(){egui::pos2(rect.right(),rect.top()+d-rect.width())} else if d<2.0*rect.width()+rect.height(){egui::pos2(rect.right()-(d-rect.width()-rect.height()),rect.bottom())} else {egui::pos2(rect.left(),rect.bottom()-(d-2.0*rect.width()-rect.height()))} };
+ let start=phase*perimeter; let length=perimeter*0.2; let mut pts=Vec::new();
+ for i in 0..=20 { pts.push(point(start+length*i as f32/20.0)); }
+ let alpha=(intensity*2.2).clamp(35.0,220.0) as u8;
+ ui.painter().add(egui::Shape::line(pts,egui::Stroke::new(2.0,egui::Color32::from_rgba_unmultiplied(85,185,255,alpha))));
+}
+
 
 #[cfg(target_os = "windows")]
 use crate::hardware::windows::WindowsBackend;
@@ -22,7 +56,7 @@ struct AppProfile {
 impl AppProfile {
     fn is_valid(&self) -> bool {
         !self.name.trim().is_empty()
-            && [250, 500, 1000, 2000, 5000].contains(&self.refresh_interval_ms)
+            && (100..=5000).contains(&self.refresh_interval_ms) && self.refresh_interval_ms % 100 == 0
     }
 }
 
@@ -88,6 +122,8 @@ pub struct GtsApp {
     update_dialog_dismissed: bool,
     page: Page,
     animations_enabled: bool,
+    glow_enabled: bool,
+    animation_intensity: f32,
     load_history: VecDeque<f32>,
 }
 
@@ -121,7 +157,7 @@ impl GtsApp {
             .filter(|name| profiles.iter().any(|profile| &profile.name == name));
         let mut refresh_interval_ms = storage.and_then(|s| s.get_string("gts_refresh_interval_ms"))
             .and_then(|v| v.parse::<u64>().ok())
-            .filter(|v| [250, 500, 1000, 2000, 5000].contains(v)).unwrap_or(1000);
+            .filter(|v| (100..=5000).contains(v) && v % 100 == 0).unwrap_or(1000);
         if let Some(profile) = active_profile.as_ref().and_then(|name| profiles.iter().find(|p| &p.name == name)) {
             refresh_interval_ms = profile.refresh_interval_ms;
         }
@@ -149,6 +185,8 @@ impl GtsApp {
             page: Page::Home,
             animations_enabled: storage.and_then(|s| s.get_string("gts_animations_enabled"))
                 .map(|v| v != "false").unwrap_or(true),
+            glow_enabled: storage.and_then(|s| s.get_string("gts_glow_enabled")).map(|v| v != "false").unwrap_or(true),
+            animation_intensity: storage.and_then(|s| s.get_string("gts_animation_intensity")).and_then(|v| v.parse::<f32>().ok()).unwrap_or(70.0),
             load_history: VecDeque::with_capacity(120),
         }
     }
@@ -193,14 +231,14 @@ impl GtsApp {
 
                 ui.label(egui::RichText::new("РАБОЧАЯ ОБЛАСТЬ").size(9.0).strong().color(egui::Color32::GRAY));
                 ui.add_space(8.0);
-                self.nav_button(ui, Page::Home, "⌂", "Главная");
-                self.nav_button(ui, Page::Monitoring, "◉", "Мониторинг");
+                self.nav_button(ui, Page::Home, "H", "Главная");
+                self.nav_button(ui, Page::Monitoring, "M", "Мониторинг");
                 ui.add_space(18.0);
                 ui.label(egui::RichText::new("НАСТРОЙКА").size(9.0).strong().color(egui::Color32::GRAY));
                 ui.add_space(8.0);
-                self.nav_button(ui, Page::CpuControl, "⚙", "Управление CPU");
-                self.nav_button(ui, Page::Profiles, "▤", "Профили");
-                self.nav_button(ui, Page::Settings, "☷", "Настройки");
+                self.nav_button(ui, Page::CpuControl, "C", "Управление CPU");
+                self.nav_button(ui, Page::Profiles, "P", "Профили");
+                self.nav_button(ui, Page::Settings, "S", "Настройки");
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                     ui.add_space(8.0);
@@ -221,8 +259,11 @@ impl GtsApp {
         .fill(if selected { egui::Color32::from_rgb(43, 82, 137) } else { egui::Color32::TRANSPARENT })
         .rounding(egui::Rounding::same(7.0))
         .min_size(egui::vec2(158.0, 34.0));
-        if ui.add(button).clicked() {
-            self.page = page;
+        let response = ui.add(button);
+        if response.clicked() { self.page = page; }
+        if self.animations_enabled && self.glow_enabled && (selected || response.hovered()) {
+            let phase = (ui.input(|i| i.time) * (0.55 + self.animation_intensity as f64 / 80.0)).fract() as f32;
+            paint_running_border(ui, response.rect.expand(1.5), phase, self.animation_intensity);
         }
     }
 
@@ -236,7 +277,7 @@ impl GtsApp {
             .inner_margin(egui::Margin::same(18.0))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("▰").size(28.0).color(egui::Color32::from_rgb(105, 165, 255)));
+                    draw_cpu_chip(ui);
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new(&self.cpu_name).size(18.0).strong());
                         ui.label(format!("{} • {} логических потоков", self.vendor_name, self.logical_threads));
@@ -506,7 +547,11 @@ impl GtsApp {
         });
         ui.label("Настройка влияет на частоту опроса датчиков и обновления показаний.");
         ui.add_space(12.0);
-        ui.checkbox(&mut self.animations_enabled, "Плавные анимации интерфейса");
+        animated_switch(ui, "Плавные анимации интерфейса", &mut self.animations_enabled);
+        animated_switch(ui, "Бегущая подсветка кнопок", &mut self.glow_enabled);
+        ui.add(egui::Slider::new(&mut self.animation_intensity, 10.0..=100.0).text("Интенсивность анимации").suffix(" %"));
+        ui.add(egui::Slider::new(&mut self.refresh_interval_ms, 100..=5000).step_by(100.0).suffix(" мс").text("Частота обновления"));
+        ui.label("Новый интервал: от 100 мс до 5 секунд.");
         ui.label("Отключите анимации, если предпочитаете статичный интерфейс или хотите сократить лишние перерисовки.");
         ui.label("Мониторинг работает в режиме чтения. Изменение ограничений CPU доступно отдельно и только там, где его поддерживает системный интерфейс.");
     }
@@ -552,13 +597,15 @@ impl eframe::App for GtsApp {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         storage.set_string("gts_refresh_interval_ms", self.refresh_interval_ms.to_string());
         storage.set_string("gts_animations_enabled", self.animations_enabled.to_string());
+        storage.set_string("gts_glow_enabled", self.glow_enabled.to_string());
+        storage.set_string("gts_animation_intensity", self.animation_intensity.to_string());
         if let Ok(json) = serde_json::to_string(&self.profiles) { storage.set_string("gts_profiles", json); }
         if let Some(name) = &self.active_profile { storage.set_string("gts_active_profile", name.clone()); }
         else { storage.set_string("gts_active_profile", String::new()); }
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        let repaint_ms = if self.animations_enabled { self.refresh_interval_ms.min(33) } else { self.refresh_interval_ms };
+        let repaint_ms = if self.animations_enabled { 16 } else { self.refresh_interval_ms };
         ctx.request_repaint_after(Duration::from_millis(repaint_ms));
         self.update_checker.start(ctx);
         self.update_checker.poll();
