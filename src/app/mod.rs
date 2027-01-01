@@ -51,7 +51,11 @@ use crate::hardware::linux::LinuxBackend;
 struct AppProfile {
     name: String,
     refresh_interval_ms: u64,
+    #[serde(default)] animations_enabled: bool,
+    #[serde(default)] glow_enabled: bool,
+    #[serde(default = "default_animation_intensity")] animation_intensity: f32,
 }
+fn default_animation_intensity() -> f32 { 70.0 }
 
 impl AppProfile {
     fn is_valid(&self) -> bool {
@@ -73,6 +77,9 @@ mod profile_tests {
         let profile = AppProfile {
             name: "Balanced".to_string(),
             refresh_interval_ms: 1000,
+            animations_enabled: true,
+            glow_enabled: true,
+            animation_intensity: 70.0,
         };
         let encoded = serde_json::to_string(&profile).expect("profile should serialize");
         let decoded: AppProfile = serde_json::from_str(&encoded).expect("profile should deserialize");
@@ -84,9 +91,9 @@ mod profile_tests {
     #[test]
     fn invalid_profiles_are_filtered_out() {
         let profiles = vec![
-            AppProfile { name: "Valid".to_string(), refresh_interval_ms: 500 },
-            AppProfile { name: "Invalid interval".to_string(), refresh_interval_ms: 0 },
-            AppProfile { name: "   ".to_string(), refresh_interval_ms: 1000 },
+            AppProfile { name: "Valid".to_string(), refresh_interval_ms: 500, animations_enabled: true, glow_enabled: true, animation_intensity: 70.0 },
+            AppProfile { name: "Invalid interval".to_string(), refresh_interval_ms: 0, animations_enabled: true, glow_enabled: true, animation_intensity: 70.0 },
+            AppProfile { name: "   ".to_string(), refresh_interval_ms: 1000, animations_enabled: true, glow_enabled: true, animation_intensity: 70.0 },
         ];
         let sanitized = sanitize_profiles(profiles);
         assert_eq!(sanitized.len(), 1);
@@ -123,6 +130,8 @@ pub struct GtsApp {
     page: Page,
     animations_enabled: bool,
     glow_enabled: bool,
+    background_enabled: bool,
+    autostart_enabled: bool,
     animation_intensity: f32,
     load_history: VecDeque<f32>,
 }
@@ -186,6 +195,8 @@ impl GtsApp {
             animations_enabled: storage.and_then(|s| s.get_string("gts_animations_enabled"))
                 .map(|v| v != "false").unwrap_or(true),
             glow_enabled: storage.and_then(|s| s.get_string("gts_glow_enabled")).map(|v| v != "false").unwrap_or(true),
+            background_enabled: storage.and_then(|s| s.get_string("gts_background_enabled")).map(|v| v != "false").unwrap_or(true),
+            autostart_enabled: storage.and_then(|s| s.get_string("gts_autostart_enabled")).map(|v| v == "true").unwrap_or(false),
             animation_intensity: storage.and_then(|s| s.get_string("gts_animation_intensity")).and_then(|v| v.parse::<f32>().ok()).unwrap_or(70.0),
             load_history: VecDeque::with_capacity(120),
         }
@@ -293,6 +304,7 @@ impl GtsApp {
         let frequency = snapshot.and_then(|s| s.frequency_mhz)
             .map(|v| format!("{v} MHz")).unwrap_or_else(|| "Н/Д".into());
         let load = snapshot.and_then(|s| s.load_percent)
+            .map(|v| ui::smooth_value(ui.ctx(), ui.make_persistent_id("gts-home-load"), v, 0.22))
             .map(|v| format!("{v:.1}%")).unwrap_or_else(|| "Сбор данных…".into());
         let temperature = snapshot.and_then(|s| s.temperature_c)
             .map(|v| format!("{v:.1} °C")).unwrap_or_else(|| "Н/Д".into());
@@ -308,7 +320,11 @@ impl GtsApp {
             .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(47, 59, 76)))
             .rounding(egui::Rounding::same(12.0))
             .inner_margin(egui::Margin::same(15.0))
-            .show(ui, |ui| ui::load_meter(ui, snapshot.and_then(|s| s.load_percent), self.animations_enabled));
+            .show(ui, |ui| {
+                let load = snapshot.and_then(|s| s.load_percent)
+                    .map(|v| ui::smooth_value(ui.ctx(), ui.make_persistent_id("gts-home-meter"), v, 0.22));
+                ui::load_meter(ui, load, self.animations_enabled);
+            });
 
         ui.add_space(10.0);
         egui::Frame::group(ui.style())
@@ -320,7 +336,8 @@ impl GtsApp {
                 ui.horizontal(|ui| {
                     ui.strong("История загрузки");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(egui::RichText::new("ПОСЛЕДНИЕ 2 МИНУТЫ").size(9.0).color(egui::Color32::GRAY));
+                        let seconds = (self.refresh_interval_ms as usize * 120) / 1000;
+                        ui.label(egui::RichText::new(format!("ПОСЛЕДНИЕ {seconds} СЕК.")).size(9.0).color(egui::Color32::GRAY));
                     });
                 });
                 let desired = egui::vec2(ui.available_width(), 92.0);
@@ -480,7 +497,7 @@ impl GtsApp {
             if ui.button("Создать профиль из текущих настроек").clicked() {
                 let name = self.profile_name_input.trim().to_string();
                 if !name.is_empty() {
-                    let profile = AppProfile { name: name.clone(), refresh_interval_ms: self.refresh_interval_ms };
+                    let profile = AppProfile { name: name.clone(), refresh_interval_ms: self.refresh_interval_ms, animations_enabled: self.animations_enabled, glow_enabled: self.glow_enabled, animation_intensity: self.animation_intensity };
                     if let Some(existing) = self.profiles.iter_mut().find(|p| p.name.eq_ignore_ascii_case(&name)) {
                         *existing = profile;
                     } else {
@@ -517,6 +534,9 @@ impl GtsApp {
         if let Some(name) = apply_name {
             if let Some(profile) = self.profiles.iter().find(|p| p.name == name) {
                 self.refresh_interval_ms = profile.refresh_interval_ms;
+                self.animations_enabled = profile.animations_enabled;
+                self.glow_enabled = profile.glow_enabled;
+                self.animation_intensity = profile.animation_intensity.clamp(10.0, 100.0);
                 self.active_profile = Some(name);
                 self.last_sample_at = Instant::now() - Duration::from_millis(self.refresh_interval_ms);
             }
@@ -531,27 +551,27 @@ impl GtsApp {
         Self::section_title(ui, "Настройки", "Параметры приложения Get Trotting Stop");
         ui.label(format!("Версия приложения: {}", env!("CARGO_PKG_VERSION")));
         ui.label(format!("Операционная система: {}", std::env::consts::OS));
-        ui.horizontal(|ui| {
-            ui.label("Интервал обновления показателей:");
-            egui::ComboBox::from_id_source("gts_refresh_interval")
-                .selected_text(match self.refresh_interval_ms {
-                    250 => "250 мс", 500 => "500 мс", 2000 => "2 секунды", 5000 => "5 секунд", _ => "1 секунда",
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.refresh_interval_ms, 250, "250 мс");
-                    ui.selectable_value(&mut self.refresh_interval_ms, 500, "500 мс");
-                    ui.selectable_value(&mut self.refresh_interval_ms, 1000, "1 секунда");
-                    ui.selectable_value(&mut self.refresh_interval_ms, 2000, "2 секунды");
-                    ui.selectable_value(&mut self.refresh_interval_ms, 5000, "5 секунд");
-                });
-        });
-        ui.label("Настройка влияет на частоту опроса датчиков и обновления показаний.");
-        ui.add_space(12.0);
         animated_switch(ui, "Плавные анимации интерфейса", &mut self.animations_enabled);
         animated_switch(ui, "Бегущая подсветка кнопок", &mut self.glow_enabled);
+        animated_switch(ui, "Анимированный мягкий фон", &mut self.background_enabled);
         ui.add(egui::Slider::new(&mut self.animation_intensity, 10.0..=100.0).text("Интенсивность анимации").suffix(" %"));
-        ui.add(egui::Slider::new(&mut self.refresh_interval_ms, 100..=5000).step_by(100.0).suffix(" мс").text("Частота обновления"));
-        ui.label("Новый интервал: от 100 мс до 5 секунд.");
+        ui.add_space(8.0);
+        ui.add(egui::Slider::new(&mut self.refresh_interval_ms, 100..=5000).step_by(100.0).suffix(" мс").text("Интервал мониторинга"));
+        ui.label("Допустимый интервал: от 100 мс до 5 секунд. Более частый опрос может немного увеличить нагрузку.");
+        ui.add_space(14.0);
+        #[cfg(target_os = "windows")]
+        {
+            let mut desired = self.autostart_enabled;
+            animated_switch(ui, "Запускать GTS вместе с Windows", &mut desired);
+            if desired != self.autostart_enabled {
+                match set_windows_autostart(desired) {
+                    Ok(()) => self.autostart_enabled = desired,
+                    Err(error) => self.control_status = Some(format!("Не удалось изменить автозапуск: {error}")),
+                }
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        ui.label("Автозапуск доступен в этой сборке только для Windows.");
         ui.label("Отключите анимации, если предпочитаете статичный интерфейс или хотите сократить лишние перерисовки.");
         ui.label("Мониторинг работает в режиме чтения. Изменение ограничений CPU доступно отдельно и только там, где его поддерживает системный интерфейс.");
     }
@@ -598,6 +618,8 @@ impl eframe::App for GtsApp {
         storage.set_string("gts_refresh_interval_ms", self.refresh_interval_ms.to_string());
         storage.set_string("gts_animations_enabled", self.animations_enabled.to_string());
         storage.set_string("gts_glow_enabled", self.glow_enabled.to_string());
+        storage.set_string("gts_background_enabled", self.background_enabled.to_string());
+        storage.set_string("gts_autostart_enabled", self.autostart_enabled.to_string());
         storage.set_string("gts_animation_intensity", self.animation_intensity.to_string());
         if let Ok(json) = serde_json::to_string(&self.profiles) { storage.set_string("gts_profiles", json); }
         if let Some(name) = &self.active_profile { storage.set_string("gts_active_profile", name.clone()); }
@@ -628,6 +650,7 @@ impl eframe::App for GtsApp {
         }
 
         ui::apply_theme(ctx);
+        ui::paint_animated_background(ctx, ctx.input(|input| input.time), self.animations_enabled && self.background_enabled, self.animation_intensity);
 
         self.show_sidebar(ctx);
 
@@ -674,5 +697,20 @@ impl eframe::App for GtsApp {
                 self.show_update_dialog(ctx, &info);
             }
         }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn set_windows_autostart(enabled: bool) -> Result<(), String> {
+    use std::process::Command;
+    const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    if enabled {
+        let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+        let value = format!("\"{}\"", executable.display());
+        let output = Command::new("reg.exe").args(["add", KEY, "/v", "GetTrottingStop", "/t", "REG_SZ", "/d", &value, "/f"]).output().map_err(|error| error.to_string())?;
+        if output.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&output.stderr).trim().to_string()) }
+    } else {
+        let output = Command::new("reg.exe").args(["delete", KEY, "/v", "GetTrottingStop", "/f"]).output().map_err(|error| error.to_string())?;
+        if output.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&output.stderr).trim().to_string()) }
     }
 }
