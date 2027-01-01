@@ -53,6 +53,7 @@ struct AppProfile {
     refresh_interval_ms: u64,
     #[serde(default)] animations_enabled: bool,
     #[serde(default)] glow_enabled: bool,
+    #[serde(default)] background_enabled: bool,
     #[serde(default = "default_animation_intensity")] animation_intensity: f32,
     #[serde(default)] cpu_min_khz: Option<u64>,
     #[serde(default)] cpu_max_khz: Option<u64>,
@@ -81,6 +82,7 @@ mod profile_tests {
             refresh_interval_ms: 1000,
             animations_enabled: true,
             glow_enabled: true,
+            background_enabled: true,
             animation_intensity: 70.0,
             cpu_min_khz: None,
             cpu_max_khz: None,
@@ -543,6 +545,7 @@ impl GtsApp {
                     let profile = AppProfile {
                         name: name.clone(), refresh_interval_ms: self.refresh_interval_ms,
                         animations_enabled: self.animations_enabled, glow_enabled: self.glow_enabled,
+                        background_enabled: self.background_enabled,
                         animation_intensity: self.animation_intensity,
                         cpu_min_khz: (self.control_min_khz > 0).then_some(self.control_min_khz),
                         cpu_max_khz: (self.control_max_khz > 0).then_some(self.control_max_khz),
@@ -585,6 +588,7 @@ impl GtsApp {
                 self.refresh_interval_ms = profile.refresh_interval_ms;
                 self.animations_enabled = profile.animations_enabled;
                 self.glow_enabled = profile.glow_enabled;
+                self.background_enabled = profile.background_enabled;
                 self.animation_intensity = profile.animation_intensity.clamp(10.0, 100.0);
                 if let (Some(min), Some(max)) = (profile.cpu_min_khz, profile.cpu_max_khz) {
                     self.control_min_khz = min;
