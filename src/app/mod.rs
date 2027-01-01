@@ -178,12 +178,26 @@ impl GtsApp {
             .unwrap_or_default();
         let active_profile = storage.and_then(|s| s.get_string("gts_active_profile"))
             .filter(|name| profiles.iter().any(|profile| &profile.name == name));
-        let mut refresh_interval_ms = storage.and_then(|s| s.get_string("gts_refresh_interval_ms"))
-            .and_then(|v| v.parse::<u64>().ok())
-            .filter(|v| (100..=5000).contains(v) && v % 100 == 0).unwrap_or(1000);
-        if let Some(profile) = active_profile.as_ref().and_then(|name| profiles.iter().find(|p| &p.name == name)) {
-            refresh_interval_ms = profile.refresh_interval_ms;
-        }
+        let startup_profile = active_profile.as_ref()
+            .and_then(|name| profiles.iter().find(|profile| &profile.name == name));
+        let refresh_interval_ms = startup_profile.map(|profile| profile.refresh_interval_ms)
+            .or_else(|| storage.and_then(|s| s.get_string("gts_refresh_interval_ms"))
+                .and_then(|v| v.parse::<u64>().ok())
+                .filter(|v| (100..=5000).contains(v) && v % 100 == 0))
+            .unwrap_or(1000);
+        let animations_enabled = startup_profile.map(|profile| profile.animations_enabled)
+            .or_else(|| storage.and_then(|s| s.get_string("gts_animations_enabled")).map(|v| v != "false"))
+            .unwrap_or(true);
+        let glow_enabled = startup_profile.map(|profile| profile.glow_enabled)
+            .or_else(|| storage.and_then(|s| s.get_string("gts_glow_enabled")).map(|v| v != "false"))
+            .unwrap_or(true);
+        let background_enabled = startup_profile.map(|profile| profile.background_enabled)
+            .or_else(|| storage.and_then(|s| s.get_string("gts_background_enabled")).map(|v| v != "false"))
+            .unwrap_or(true);
+        let animation_intensity = startup_profile.map(|profile| profile.animation_intensity.clamp(10.0, 100.0))
+            .or_else(|| storage.and_then(|s| s.get_string("gts_animation_intensity"))
+                .and_then(|v| v.parse::<f32>().ok()))
+            .unwrap_or(70.0);
 
         let startup_control_status = active_profile.as_ref()
             .and_then(|name| profiles.iter().find(|profile| &profile.name == name))
@@ -222,12 +236,11 @@ impl GtsApp {
             update_install_status: None,
             page: Page::Home,
             page_transition_at: Instant::now() - Duration::from_millis(250),
-            animations_enabled: storage.and_then(|s| s.get_string("gts_animations_enabled"))
-                .map(|v| v != "false").unwrap_or(true),
-            glow_enabled: storage.and_then(|s| s.get_string("gts_glow_enabled")).map(|v| v != "false").unwrap_or(true),
-            background_enabled: storage.and_then(|s| s.get_string("gts_background_enabled")).map(|v| v != "false").unwrap_or(true),
+            animations_enabled,
+            glow_enabled,
+            background_enabled,
             autostart_enabled: storage.and_then(|s| s.get_string("gts_autostart_enabled")).map(|v| v == "true").unwrap_or(false),
-            animation_intensity: storage.and_then(|s| s.get_string("gts_animation_intensity")).and_then(|v| v.parse::<f32>().ok()).unwrap_or(70.0),
+            animation_intensity,
             load_history: VecDeque::with_capacity(120),
         }
     }
