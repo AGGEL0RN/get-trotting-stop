@@ -121,7 +121,7 @@ impl GtsApp {
             .filter(|name| profiles.iter().any(|profile| &profile.name == name));
         let mut refresh_interval_ms = storage.and_then(|s| s.get_string("gts_refresh_interval_ms"))
             .and_then(|v| v.parse::<u64>().ok())
-            .filter(|v| [250, 500, 1000, 2000, 5000].contains(v)).unwrap_or(1000);
+            .filter(|v| [100, 250, 500, 1000, 2000, 5000].contains(v)).unwrap_or(1000);
         if let Some(profile) = active_profile.as_ref().and_then(|name| profiles.iter().find(|p| &p.name == name)) {
             refresh_interval_ms = profile.refresh_interval_ms;
         }
