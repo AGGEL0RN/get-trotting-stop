@@ -217,7 +217,7 @@ impl Default for WindowsBackend{fn default()->Self{Self::new()}}
 impl HardwareBackend for WindowsBackend{
  fn platform(&self)->Platform{Platform::Windows}
  fn detect_cpu(&self)->Result<CpuInfo,HardwareError>{Ok(detect_cpu())}
- fn capabilities(&self)->Result<CpuCapabilities,HardwareError>{Ok(CpuCapabilities{load_read:true,frequency_read:true,per_core_frequency_read:true,..CpuCapabilities::default()})}
+ fn capabilities(&self)->Result<CpuCapabilities,HardwareError>{Ok(CpuCapabilities{load_read:true,frequency_read:true,per_core_frequency_read:true,performance_state_control:Self::read_power_policy().is_ok(),..CpuCapabilities::default()})}
  fn read_frequency_limits(&self)->Result<Option<FrequencyLimits>,HardwareError>{
   let (min_value,max_value)=Self::read_power_policy()?;
   Ok(Some(FrequencyLimits {
