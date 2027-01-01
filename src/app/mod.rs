@@ -386,6 +386,47 @@ impl GtsApp {
                 }
             });
 
+        if let Some(snapshot) = snapshot {
+            ui.add_space(14.0);
+            egui::Frame::group(ui.style())
+                .fill(egui::Color32::from_rgb(27, 33, 43))
+                .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(47, 59, 76)))
+                .rounding(egui::Rounding::same(12.0))
+                .inner_margin(egui::Margin::same(15.0))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.strong("Нагрузка по логическим потокам");
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(egui::RichText::new(format!("{} ПОТОКОВ", snapshot.cores.len())).size(9.0).color(egui::Color32::GRAY));
+                        });
+                    });
+                    ui.add_space(8.0);
+                    if snapshot.cores.is_empty() {
+                        ui.label("Данные по отдельным потокам недоступны.");
+                    } else {
+                        ui.columns(2, |columns| {
+                            for (index, core) in snapshot.cores.iter().enumerate() {
+                                let column = index % 2;
+                                columns[column].horizontal(|ui| {
+                                    ui.set_min_width(58.0);
+                                    ui.label(egui::RichText::new(format!("CPU {}", core.logical_id)).size(11.0).strong());
+                                    let value = core.load_percent
+                                        .map(|v| ui::smooth_value(ui.ctx(), ui.make_persistent_id(("gts-thread-load", core.logical_id)), v, 0.24));
+                                    if let Some(value) = value {
+                                        ui.add(egui::ProgressBar::new((value / 100.0).clamp(0.0, 1.0))
+                                            .desired_width(ui.available_width() - 48.0)
+                                            .desired_height(10.0)
+                                            .text(format!("{value:.0}%")));
+                                    } else {
+                                        ui.label("Сбор данных…");
+                                    }
+                                });
+                            }
+                        });
+                    }
+                });
+        }
+
         ui.add_space(18.0);
         ui.label(egui::RichText::new("ВОЗМОЖНОСТИ").size(10.0).strong().color(egui::Color32::GRAY));
         ui.add_space(8.0);
@@ -469,7 +510,8 @@ impl GtsApp {
                         ui.label(core.physical_core_id.map(|v| v.to_string()).unwrap_or_else(|| "Н/Д".into()));
                         ui.label(core.frequency_mhz.map(|v| format!("{v} MHz")).unwrap_or_else(|| "Н/Д".into()));
                         if let Some(load) = core.load_percent {
-                            ui.add(egui::ProgressBar::new((load / 100.0).clamp(0.0, 1.0)).desired_width(90.0).text(format!("{load:.1}%")));
+                            let shown = ui::smooth_value(ui.ctx(), ui.make_persistent_id(("gts-monitor-core", core.logical_id)), load, 0.24);
+                            ui.add(egui::ProgressBar::new((shown / 100.0).clamp(0.0, 1.0)).desired_width(110.0).desired_height(10.0).text(format!("{shown:.1}%")));
                         } else { ui.label("Сбор…"); }
                         ui.end_row();
                     }
@@ -509,7 +551,13 @@ impl GtsApp {
                     }
                     if ui.button("Применить ограничения").clicked() {
                         self.control_status = Some(match self.backend.set_frequency_limits(self.control_min_khz, self.control_max_khz) {
-                            Ok(()) => "Ограничения частоты успешно переданы системному интерфейсу.".to_string(),
+                            Ok(()) => {
+                                if let Ok(Some(applied)) = self.backend.read_frequency_limits() {
+                                    self.control_min_khz = applied.min_khz;
+                                    self.control_max_khz = applied.max_khz;
+                                }
+                                "Ограничения применены. Значения перечитаны из системного интерфейса.".to_string()
+                            }
                             Err(error) => format!("Не удалось применить настройки: {error}"),
                         });
                     }
