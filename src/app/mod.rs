@@ -54,6 +54,8 @@ struct AppProfile {
     #[serde(default)] animations_enabled: bool,
     #[serde(default)] glow_enabled: bool,
     #[serde(default = "default_animation_intensity")] animation_intensity: f32,
+    #[serde(default)] cpu_min_khz: Option<u64>,
+    #[serde(default)] cpu_max_khz: Option<u64>,
 }
 fn default_animation_intensity() -> f32 { 70.0 }
 
@@ -80,6 +82,8 @@ mod profile_tests {
             animations_enabled: true,
             glow_enabled: true,
             animation_intensity: 70.0,
+            cpu_min_khz: None,
+            cpu_max_khz: None,
         };
         let encoded = serde_json::to_string(&profile).expect("profile should serialize");
         let decoded: AppProfile = serde_json::from_str(&encoded).expect("profile should deserialize");
@@ -91,7 +95,7 @@ mod profile_tests {
     #[test]
     fn invalid_profiles_are_filtered_out() {
         let profiles = vec![
-            AppProfile { name: "Valid".to_string(), refresh_interval_ms: 500, animations_enabled: true, glow_enabled: true, animation_intensity: 70.0 },
+            AppProfile { name: "Valid".to_string(), refresh_interval_ms: 500, animations_enabled: true, glow_enabled: true, animation_intensity: 70.0, cpu_min_khz: None, cpu_max_khz: None },
             AppProfile { name: "Invalid interval".to_string(), refresh_interval_ms: 0, animations_enabled: true, glow_enabled: true, animation_intensity: 70.0 },
             AppProfile { name: "   ".to_string(), refresh_interval_ms: 1000, animations_enabled: true, glow_enabled: true, animation_intensity: 70.0 },
         ];
@@ -302,11 +306,13 @@ impl GtsApp {
 
         let snapshot = self.last_snapshot.as_ref();
         let frequency = snapshot.and_then(|s| s.frequency_mhz)
+            .map(|v| ui::smooth_value(ui.ctx(), ui.make_persistent_id("gts-home-frequency"), v as f32, 0.30).round() as u64)
             .map(|v| format!("{v} MHz")).unwrap_or_else(|| "Н/Д".into());
         let load = snapshot.and_then(|s| s.load_percent)
             .map(|v| ui::smooth_value(ui.ctx(), ui.make_persistent_id("gts-home-load"), v, 0.22))
             .map(|v| format!("{v:.1}%")).unwrap_or_else(|| "Сбор данных…".into());
         let temperature = snapshot.and_then(|s| s.temperature_c)
+            .map(|v| ui::smooth_value(ui.ctx(), ui.make_persistent_id("gts-home-temperature"), v, 0.30))
             .map(|v| format!("{v:.1} °C")).unwrap_or_else(|| "Н/Д".into());
 
         ui.columns(3, |columns| {
@@ -425,7 +431,9 @@ impl GtsApp {
                         ui.label(core.package_id.map(|v| v.to_string()).unwrap_or_else(|| "Н/Д".into()));
                         ui.label(core.physical_core_id.map(|v| v.to_string()).unwrap_or_else(|| "Н/Д".into()));
                         ui.label(core.frequency_mhz.map(|v| format!("{v} MHz")).unwrap_or_else(|| "Н/Д".into()));
-                        ui.label(core.load_percent.map(|v| format!("{v:.1}%")).unwrap_or_else(|| "Сбор…".into()));
+                        if let Some(load) = core.load_percent {
+                            ui.add(egui::ProgressBar::new((load / 100.0).clamp(0.0, 1.0)).desired_width(90.0).text(format!("{load:.1}%")));
+                        } else { ui.label("Сбор…"); }
                         ui.end_row();
                     }
                 });
@@ -497,7 +505,13 @@ impl GtsApp {
             if ui.button("Создать профиль из текущих настроек").clicked() {
                 let name = self.profile_name_input.trim().to_string();
                 if !name.is_empty() {
-                    let profile = AppProfile { name: name.clone(), refresh_interval_ms: self.refresh_interval_ms, animations_enabled: self.animations_enabled, glow_enabled: self.glow_enabled, animation_intensity: self.animation_intensity };
+                    let profile = AppProfile {
+                        name: name.clone(), refresh_interval_ms: self.refresh_interval_ms,
+                        animations_enabled: self.animations_enabled, glow_enabled: self.glow_enabled,
+                        animation_intensity: self.animation_intensity,
+                        cpu_min_khz: (self.control_min_khz > 0).then_some(self.control_min_khz),
+                        cpu_max_khz: (self.control_max_khz > 0).then_some(self.control_max_khz),
+                    };
                     if let Some(existing) = self.profiles.iter_mut().find(|p| p.name.eq_ignore_ascii_case(&name)) {
                         *existing = profile;
                     } else {
@@ -537,6 +551,14 @@ impl GtsApp {
                 self.animations_enabled = profile.animations_enabled;
                 self.glow_enabled = profile.glow_enabled;
                 self.animation_intensity = profile.animation_intensity.clamp(10.0, 100.0);
+                if let (Some(min), Some(max)) = (profile.cpu_min_khz, profile.cpu_max_khz) {
+                    self.control_min_khz = min;
+                    self.control_max_khz = max;
+                    self.control_status = Some(match self.backend.set_frequency_limits(min, max) {
+                        Ok(()) => "Ограничения CPU из профиля применены.".to_string(),
+                        Err(error) => format!("Профиль загружен, но ограничения CPU не применены: {error}"),
+                    });
+                }
                 self.active_profile = Some(name);
                 self.last_sample_at = Instant::now() - Duration::from_millis(self.refresh_interval_ms);
             }
