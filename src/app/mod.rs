@@ -176,6 +176,15 @@ impl GtsApp {
             refresh_interval_ms = profile.refresh_interval_ms;
         }
 
+        let startup_control_status = active_profile.as_ref()
+            .and_then(|name| profiles.iter().find(|profile| &profile.name == name))
+            .and_then(|profile| match (profile.cpu_min_khz, profile.cpu_max_khz) {
+                (Some(min), Some(max)) => Some(match backend.set_frequency_limits(min, max) {
+                    Ok(()) => "Ограничения CPU из активного профиля восстановлены.".to_string(),
+                    Err(error) => format!("Активный профиль загружен, но ограничения CPU не применены: {error}"),
+                }),
+                _ => None,
+            });
         let initial_limits = backend.read_frequency_limits().ok().flatten();
 
         Self {
@@ -193,7 +202,7 @@ impl GtsApp {
             active_profile,
             control_min_khz: initial_limits.map(|v| v.min_khz).unwrap_or(0),
             control_max_khz: initial_limits.map(|v| v.max_khz).unwrap_or(0),
-            control_status: None,
+            control_status: startup_control_status,
             update_checker: UpdateChecker::new(),
             update_dialog_dismissed: false,
             page: Page::Home,
