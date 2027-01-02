@@ -310,7 +310,7 @@ impl GtsApp {
         }
     }
 
-    fn metric_card(ui: &mut egui::Ui, title: &str, value: String, detail: &str, time: f32, animate: bool) {
+    fn metric_card(ui: &mut egui::Ui, title: &str, value: String, detail: &str, icon: &str, accent: egui::Color32, time: f32, animate: bool) {
         let response = egui::Frame::group(ui.style())
             .fill(egui::Color32::from_rgb(27, 33, 44))
             .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(55, 69, 89)))
@@ -319,33 +319,34 @@ impl GtsApp {
             .show(ui, |ui| {
                 ui.set_min_width(145.0);
                 ui.horizontal(|ui| {
+                    let (icon_rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+                    Self::draw_ui_icon(ui, icon_rect.center(), icon, accent);
                     ui.label(egui::RichText::new(title).size(10.0).strong().color(egui::Color32::from_rgb(150, 170, 195)));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let pulse = if animate { 0.55 + 0.45 * (time * 1.8).sin() } else { 0.25 };
-                        ui.painter().circle_filled(
-                            ui.cursor().min + egui::vec2(4.0, 7.0),
-                            2.2,
-                            egui::Color32::from_rgba_unmultiplied(100, 190, 255, (90.0 + 130.0 * pulse) as u8),
-                        );
+                        ui.painter().circle_filled(ui.cursor().min + egui::vec2(4.0, 7.0), 2.2,
+                            egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), (90.0 + 130.0 * pulse) as u8));
                     });
                 });
                 ui.add_space(10.0);
-                ui.label(egui::RichText::new(value).size(25.0).strong().color(egui::Color32::WHITE));
+                ui.label(egui::RichText::new(value).monospace().size(24.0).strong().color(egui::Color32::WHITE));
                 ui.add_space(5.0);
                 ui.label(egui::RichText::new(detail).size(10.5).color(egui::Color32::from_rgb(145, 160, 180)));
             });
-        // Static layered outline: no moving accent strip across metric cards.
         let rect = response.response.rect;
-        ui.painter().rect_stroke(
-            rect,
-            egui::Rounding::same(13.0),
-            egui::Stroke::new(1.0, egui::Color32::from_rgb(66, 86, 112)),
+        ui.painter().rect_stroke(rect, egui::Rounding::same(13.0),
+            egui::Stroke::new(1.0, egui::Color32::from_rgb(66, 86, 112)));
+        ui.painter().rect_stroke(rect.shrink(1.5), egui::Rounding::same(12.0),
+            egui::Stroke::new(0.7, egui::Color32::from_rgba_unmultiplied(110, 165, 220, 32)));
+        ui.painter().line_segment(
+            [egui::pos2(rect.left() + 14.0, rect.top() + 1.0), egui::pos2(rect.right() - 14.0, rect.top() + 1.0)],
+            egui::Stroke::new(2.0, egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 175)),
         );
-        ui.painter().rect_stroke(
-            rect.shrink(1.5),
-            egui::Rounding::same(12.0),
-            egui::Stroke::new(0.7, egui::Color32::from_rgba_unmultiplied(110, 165, 220, 32)),
-        );
+        if animate {
+            let pulse = 0.5 + 0.5 * (time * 1.4).sin();
+            ui.painter().rect_stroke(rect.expand(1.0), egui::Rounding::same(14.0),
+                egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), (8.0 + pulse * 17.0) as u8)));
+        }
     }
 
     fn section_title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
@@ -372,14 +373,14 @@ impl GtsApp {
 
                 ui.label(egui::RichText::new("РАБОЧАЯ ОБЛАСТЬ").size(9.0).strong().color(egui::Color32::GRAY));
                 ui.add_space(8.0);
-                self.nav_button(ui, Page::Home, "H", "Главная");
-                self.nav_button(ui, Page::Monitoring, "M", "Мониторинг");
+                self.nav_button(ui, Page::Home, "home", "Главная");
+                self.nav_button(ui, Page::Monitoring, "activity", "Мониторинг");
                 ui.add_space(18.0);
                 ui.label(egui::RichText::new("НАСТРОЙКА").size(9.0).strong().color(egui::Color32::GRAY));
                 ui.add_space(8.0);
-                self.nav_button(ui, Page::CpuControl, "C", "Управление CPU");
-                self.nav_button(ui, Page::Profiles, "P", "Профили");
-                self.nav_button(ui, Page::Settings, "S", "Настройки");
+                self.nav_button(ui, Page::CpuControl, "sliders", "Управление CPU");
+                self.nav_button(ui, Page::Profiles, "layers", "Профили");
+                self.nav_button(ui, Page::Settings, "settings", "Настройки");
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                     ui.add_space(8.0);
@@ -391,22 +392,23 @@ impl GtsApp {
 
     fn nav_button(&mut self, ui: &mut egui::Ui, page: Page, icon: &str, label: &str) {
         let selected = self.page == page;
-        let text = format!("{icon}   {label}");
+        let color = if selected { egui::Color32::WHITE } else { egui::Color32::from_rgb(165, 180, 200) };
         let button = egui::Button::new(
-            egui::RichText::new(text)
+            egui::RichText::new(label)
                 .size(13.0)
                 .color(if selected { egui::Color32::WHITE } else { egui::Color32::from_rgb(180, 190, 205) }),
         )
         .fill(if selected { egui::Color32::from_rgb(43, 82, 137) } else { egui::Color32::TRANSPARENT })
-        .rounding(egui::Rounding::same(7.0))
-        .min_size(egui::vec2(158.0, 34.0));
+        .rounding(egui::Rounding::same(8.0))
+        .min_size(egui::vec2(158.0, 36.0));
         let response = ui.add(button);
+        let icon_center = egui::pos2(response.rect.left() + 19.0, response.rect.center().y);
+        Self::draw_ui_icon(ui, icon_center, icon, color);
         if response.clicked() {
             if self.page != page { self.page = page; self.page_transition_at = Instant::now(); }
         }
         if self.animations_enabled {
             let hover_t = ui.ctx().animate_bool(response.id.with("hover_glow"), response.hovered());
-            // A slim animated accent grows beneath the item on hover/selection.
             let accent = if selected { 0.72 } else { hover_t };
             if accent > 0.01 {
                 let time = ui.input(|i| i.time) as f32;
@@ -421,16 +423,54 @@ impl GtsApp {
             }
             if hover_t > 0.01 && self.glow_enabled {
                 let glow_alpha = (hover_t * (18.0 + self.animation_intensity * 0.42)) as u8;
-                ui.painter().rect_stroke(
-                    response.rect.expand(2.0 * hover_t),
-                    egui::Rounding::same(9.0),
-                    egui::Stroke::new(1.0 + hover_t, egui::Color32::from_rgba_unmultiplied(75, 165, 255, glow_alpha)),
-                );
+                ui.painter().rect_stroke(response.rect.expand(2.0 * hover_t), egui::Rounding::same(9.0),
+                    egui::Stroke::new(1.0 + hover_t, egui::Color32::from_rgba_unmultiplied(75, 165, 255, glow_alpha)));
             }
             if self.glow_enabled && (selected || response.hovered()) {
                 let phase = (ui.input(|i| i.time) * (0.55 + self.animation_intensity as f64 / 80.0)).fract() as f32;
                 paint_running_border(ui, response.rect.expand(1.0), phase, self.animation_intensity);
             }
+        }
+    }
+
+    fn draw_ui_icon(ui: &egui::Ui, center: egui::Pos2, kind: &str, color: egui::Color32) {
+        let p = ui.painter();
+        let stroke = egui::Stroke::new(1.7, color);
+        let point = |x: f32, y: f32| center + egui::vec2(x, y);
+        match kind {
+            "home" => {
+                p.add(egui::Shape::line(vec![point(-8.0, -1.0), point(0.0, -8.0), point(8.0, -1.0)], stroke));
+                p.rect_stroke(egui::Rect::from_center_size(point(0.0, 3.0), egui::vec2(13.0, 10.0)), egui::Rounding::same(1.5), stroke);
+                p.line_segment([point(-2.0, 8.0), point(-2.0, 3.0)], stroke);
+                p.line_segment([point(2.0, 8.0), point(2.0, 3.0)], stroke);
+            }
+            "activity" => {
+                p.line_segment([point(-8.0, 7.0), point(-8.0, -7.0)], stroke);
+                p.line_segment([point(-8.0, 7.0), point(8.0, 7.0)], stroke);
+                p.add(egui::Shape::line(vec![point(-7.0, 2.0), point(-3.0, 2.0), point(0.0, -5.0), point(3.0, 4.0), point(6.0, -1.0), point(8.0, -1.0)], stroke));
+            }
+            "sliders" => {
+                for (y, x) in [(-6.0, -3.0), (0.0, 4.0), (6.0, -1.0)] {
+                    p.line_segment([point(-8.0, y), point(8.0, y)], stroke);
+                    p.circle_filled(point(x, y), 2.4, egui::Color32::from_rgb(35, 42, 55));
+                    p.circle_stroke(point(x, y), 2.4, stroke);
+                }
+            }
+            "layers" => {
+                p.add(egui::Shape::line(vec![point(-8.0, -3.0), point(0.0, -8.0), point(8.0, -3.0), point(0.0, 2.0), point(-8.0, -3.0)], stroke));
+                p.add(egui::Shape::line(vec![point(-8.0, 1.0), point(0.0, 6.0), point(8.0, 1.0)], stroke));
+                p.add(egui::Shape::line(vec![point(-6.0, 5.0), point(0.0, 9.0), point(6.0, 5.0)], stroke));
+            }
+            "settings" => {
+                p.circle_stroke(center, 5.0, stroke);
+                p.circle_filled(center, 1.7, color);
+                for i in 0..8 {
+                    let a = i as f32 * std::f32::consts::TAU / 8.0;
+                    let dir = egui::vec2(a.cos(), a.sin());
+                    p.line_segment([center + dir * 6.0, center + dir * 8.5], stroke);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -472,9 +512,9 @@ impl GtsApp {
 
         let metric_time = ui.input(|input| input.time) as f32;
         ui.columns(3, |columns| {
-            Self::metric_card(&mut columns[0], "ЧАСТОТА CPU", frequency, "Эффективная оценка", metric_time, self.animations_enabled);
-            Self::metric_card(&mut columns[1], "ЗАГРУЗКА CPU", load, "Общая загрузка", metric_time + 1.1, self.animations_enabled);
-            Self::metric_card(&mut columns[2], "ТЕМПЕРАТУРА", temperature, "Аппаратный датчик", metric_time + 2.2, self.animations_enabled);
+            Self::metric_card(&mut columns[0], "ЧАСТОТА CPU", frequency, "Эффективная оценка", "activity", egui::Color32::from_rgb(83, 169, 245), metric_time, self.animations_enabled);
+            Self::metric_card(&mut columns[1], "ЗАГРУЗКА CPU", load, "Общая загрузка", "activity", snapshot.and_then(|s| s.load_percent).map(|v| if v >= 90.0 { egui::Color32::from_rgb(238, 82, 82) } else if v >= 80.0 { egui::Color32::from_rgb(238, 155, 70) } else { egui::Color32::from_rgb(83, 169, 245) }).unwrap_or(egui::Color32::from_rgb(83, 169, 245)), metric_time + 1.1, self.animations_enabled);
+            Self::metric_card(&mut columns[2], "ТЕМПЕРАТУРА", temperature, "Датчик CPU, если доступен", "activity", snapshot.and_then(|s| s.temperature_c).map(|v| if v >= 85.0 { egui::Color32::from_rgb(238, 82, 82) } else if v >= 70.0 { egui::Color32::from_rgb(238, 155, 70) } else { egui::Color32::from_rgb(83, 169, 245) }).unwrap_or(egui::Color32::from_rgb(83, 169, 245)), metric_time + 2.2, self.animations_enabled);
         });
         ui.add_space(12.0);
         egui::Frame::group(ui.style())
@@ -502,34 +542,66 @@ impl GtsApp {
                         ui.label(egui::RichText::new(format!("ПОСЛЕДНИЕ {seconds} СЕК.")).size(9.0).color(egui::Color32::GRAY));
                     });
                 });
-                let desired = egui::vec2(ui.available_width(), 92.0);
+                let desired = egui::vec2(ui.available_width(), 108.0);
                 let (rect, _) = ui.allocate_exact_size(desired, egui::Sense::hover());
                 let painter = ui.painter_at(rect);
-                for i in 0..=4 {
-                    let y = rect.top() + rect.height() * i as f32 / 4.0;
-                    painter.line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], egui::Stroke::new(1.0, egui::Color32::from_gray(48)));
+                let plot = egui::Rect::from_min_max(
+                    egui::pos2(rect.left() + 34.0, rect.top() + 4.0),
+                    egui::pos2(rect.right() - 5.0, rect.bottom() - 4.0),
+                );
+                for (value, label) in [(100.0, "100%"), (50.0, "50%"), (0.0, "0%")] {
+                    let y = plot.bottom() - plot.height() * value / 100.0;
+                    painter.line_segment([egui::pos2(plot.left(), y), egui::pos2(plot.right(), y)],
+                        egui::Stroke::new(1.0, egui::Color32::from_gray(48)));
+                    painter.text(egui::pos2(rect.left(), y), egui::Align2::LEFT_CENTER, label,
+                        egui::FontId::monospace(9.0), egui::Color32::from_gray(135));
+                }
+                for i in 1..4 {
+                    let x = plot.left() + plot.width() * i as f32 / 4.0;
+                    painter.line_segment([egui::pos2(x, plot.top()), egui::pos2(x, plot.bottom())],
+                        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(95, 110, 130, 28)));
                 }
                 if self.load_history.len() > 1 {
-                    let points: Vec<egui::Pos2> = self.load_history.iter().enumerate().map(|(i, value)| {
-                        let x = rect.left() + rect.width() * i as f32 / 119.0;
-                        let y = rect.bottom() - rect.height() * value.clamp(0.0, 100.0) / 100.0;
+                    let raw: Vec<egui::Pos2> = self.load_history.iter().enumerate().map(|(i, value)| {
+                        let x = plot.left() + plot.width() * i as f32 / 119.0;
+                        let y = plot.bottom() - plot.height() * value.clamp(0.0, 100.0) / 100.0;
                         egui::pos2(x, y)
                     }).collect();
-                    if self.animations_enabled {
-                        let time=ui.input(|input|input.time) as f32;
-                        painter.add(egui::Shape::line(points.clone(),egui::Stroke::new(7.0,egui::Color32::from_rgba_unmultiplied(55,155,235,24))));
-                        painter.add(egui::Shape::line(points.clone(),egui::Stroke::new(3.5,egui::Color32::from_rgba_unmultiplied(95,190,255,90))));
-                        if let Some(last)=points.last() {
-                            let pulse=0.5+0.5*(time*2.4).sin();
-                            painter.circle_filled(*last,3.0+pulse*2.0,egui::Color32::from_rgba_unmultiplied(130,210,255,(130.0+100.0*pulse) as u8));
-                            painter.circle_stroke(*last,7.0+pulse*4.0,egui::Stroke::new(1.0,egui::Color32::from_rgba_unmultiplied(90,180,255,(35.0+55.0*pulse) as u8)));
+                    let mut smooth = Vec::with_capacity(raw.len() * 4);
+                    for i in 0..raw.len() - 1 {
+                        let p0 = if i == 0 { raw[i] } else { raw[i - 1] };
+                        let p1 = raw[i];
+                        let p2 = raw[i + 1];
+                        let p3 = if i + 2 < raw.len() { raw[i + 2] } else { p2 };
+                        for step in 0..4 {
+                            let t = step as f32 / 4.0;
+                            let t2 = t * t;
+                            let t3 = t2 * t;
+                            let x = 0.5 * ((2.0*p1.x) + (-p0.x+p2.x)*t + (2.0*p0.x-5.0*p1.x+4.0*p2.x-p3.x)*t2 + (-p0.x+3.0*p1.x-3.0*p2.x+p3.x)*t3);
+                            let y = 0.5 * ((2.0*p1.y) + (-p0.y+p2.y)*t + (2.0*p0.y-5.0*p1.y+4.0*p2.y-p3.y)*t2 + (-p0.y+3.0*p1.y-3.0*p2.y+p3.y)*t3);
+                            smooth.push(egui::pos2(x, y.clamp(plot.top(), plot.bottom())));
                         }
-                        let sweep=rect.left()+((time*0.13).fract())*rect.width();
-                        painter.line_segment([egui::pos2(sweep,rect.top()),egui::pos2(sweep,rect.bottom())],egui::Stroke::new(1.0,egui::Color32::from_rgba_unmultiplied(100,185,245,20)));
                     }
-                    painter.add(egui::Shape::line(points, egui::Stroke::new(2.0, egui::Color32::from_rgb(82, 177, 235))));
+                    smooth.push(*raw.last().unwrap());
+                    let mut area = smooth.clone();
+                    area.push(egui::pos2(plot.right(), plot.bottom()));
+                    area.push(egui::pos2(plot.left(), plot.bottom()));
+                    painter.add(egui::Shape::convex_polygon(area,
+                        egui::Color32::from_rgba_unmultiplied(65, 155, 235, 32), egui::Stroke::NONE));
+                    if self.animations_enabled {
+                        painter.add(egui::Shape::line(smooth.clone(), egui::Stroke::new(6.0,
+                            egui::Color32::from_rgba_unmultiplied(55, 155, 235, 22))));
+                    }
+                    painter.add(egui::Shape::line(smooth, egui::Stroke::new(2.2, egui::Color32::from_rgb(92, 184, 248))));
+                    if self.animations_enabled {
+                        let time = ui.input(|input| input.time) as f32;
+                        let sweep = plot.left() + (time * 0.13).fract() * plot.width();
+                        painter.line_segment([egui::pos2(sweep, plot.top()), egui::pos2(sweep, plot.bottom())],
+                            egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(100, 185, 245, 20)));
+                    }
                 } else {
-                    painter.text(rect.center(), egui::Align2::CENTER_CENTER, "Собираем историю показаний…", egui::FontId::proportional(11.0), egui::Color32::GRAY);
+                    painter.text(plot.center(), egui::Align2::CENTER_CENTER, "Собираем историю показаний…",
+                        egui::FontId::proportional(11.0), egui::Color32::GRAY);
                 }
             });
 
@@ -560,7 +632,11 @@ impl GtsApp {
                                     let value = core.load_percent
                                         .map(|v| ui::smooth_value(ui.ctx(), ui.make_persistent_id(("gts-thread-load", core.logical_id)), v, 0.24));
                                     if let Some(value) = value {
+                                        let tint = if value >= 90.0 { egui::Color32::from_rgb(225, 75, 78) }
+                                            else if value > 80.0 { egui::Color32::from_rgb(235, 145, 65) }
+                                            else { egui::Color32::from_rgb(70, 155, 225) };
                                         ui.add(egui::ProgressBar::new((value / 100.0).clamp(0.0, 1.0))
+                                            .fill(tint)
                                             .desired_width(ui.available_width() - 48.0)
                                             .desired_height(10.0)
                                             .text(format!("{value:.0}%")));
