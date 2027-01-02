@@ -65,6 +65,7 @@ jobs:
           Copy-Item target/x86_64-pc-windows-msvc/release/get-trotting-stop.exe dist/
           Copy-Item sensor-bridge/publish/GTS-SensorBridge.exe dist/
           Copy-Item README.md dist/
+          Copy-Item THIRD-PARTY-NOTICES.txt dist/
           if (Test-Path LICENSE) { Copy-Item LICENSE dist/ }
           Compress-Archive -Path dist/* -DestinationPath get-trotting-stop-windows-x64.zip -Force
       - name: Upload Windows executable
