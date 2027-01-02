@@ -115,9 +115,18 @@ struct SensorBridge {
 
 impl SensorBridge {
     fn start() -> Option<Self> {
-        let executable = std::env::current_exe().ok()?.parent()?.join("GTS-SensorBridge.exe");
-        if !executable.is_file() {
+        // The helper is embedded into the main executable by build.rs.
+        // Extract it to a per-user temporary folder so the standalone EXE works.
+        static BRIDGE_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/GTS-SensorBridge.exe"));
+        if BRIDGE_BYTES.is_empty() {
             return None;
+        }
+        let directory = std::env::temp_dir().join("GetTrottingStop");
+        std::fs::create_dir_all(&directory).ok()?;
+        let executable = directory.join("GTS-SensorBridge.exe");
+        let needs_write = std::fs::metadata(&executable).map(|m| m.len() != BRIDGE_BYTES.len() as u64).unwrap_or(true);
+        if needs_write {
+            std::fs::write(&executable, BRIDGE_BYTES).ok()?;
         }
         let mut child = Command::new(executable)
             .stdin(Stdio::null())
