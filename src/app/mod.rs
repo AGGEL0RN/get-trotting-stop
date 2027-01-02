@@ -19,33 +19,92 @@ fn animated_switch(ui: &mut egui::Ui, label: &str, value: &mut bool) {
  }); });
 }
 
-fn draw_cpu_chip(ui: &mut egui::Ui, time: f32, animate: bool, intensity: f32) {
- let (rect, _) = ui.allocate_exact_size(egui::vec2(58.0,58.0),egui::Sense::hover());
- let p=ui.painter();
- let center=rect.center();
- let pulse=if animate { 0.5+0.5*(time*1.7).sin() } else { 0.0 };
- let strength=(intensity/100.0).clamp(0.0,1.0);
- let blue=egui::Color32::from_rgb(100,175,255);
- if animate {
-  let radius=24.0+pulse*3.0;
-  p.circle_stroke(center,radius,egui::Stroke::new(1.0,egui::Color32::from_rgba_unmultiplied(85,170,255,(18.0+45.0*strength*pulse) as u8)));
-  p.circle_stroke(center,radius+5.0,egui::Stroke::new(1.0,egui::Color32::from_rgba_unmultiplied(80,145,225,(10.0+25.0*strength*(1.0-pulse)) as u8)));
-  for dot in 0..8 {
-   let angle=time*0.65+dot as f32*std::f32::consts::TAU/8.0;
-   let pos=center+egui::vec2(angle.cos(),angle.sin())*(radius+4.0);
-   p.circle_filled(pos,1.2+pulse*0.5,egui::Color32::from_rgba_unmultiplied(130,195,255,(55.0+145.0*strength) as u8));
-  }
- }
- let r=egui::Rect::from_center_size(center,egui::vec2(32.0,32.0));
- p.rect_filled(r,egui::Rounding::same(5.0),egui::Color32::from_rgb(35,75,120));
- p.rect_stroke(r,egui::Rounding::same(5.0),egui::Stroke::new(1.5+0.6*pulse,blue));
- let core=egui::Color32::from_rgb((80.0+30.0*pulse) as u8,(155.0+45.0*pulse) as u8,255);
- p.rect_filled(r.shrink(8.0),egui::Rounding::same(2.0),core);
- for i in 0..4 { let d=-9.0+i as f32*6.0; let x=r.center().x+d; let y=r.center().y+d;
- p.line_segment([egui::pos2(x,r.top()-4.0),egui::pos2(x,r.top())],egui::Stroke::new(2.0,blue));
- p.line_segment([egui::pos2(x,r.bottom()),egui::pos2(x,r.bottom()+4.0)],egui::Stroke::new(2.0,blue));
- p.line_segment([egui::pos2(r.left()-4.0,y),egui::pos2(r.left(),y)],egui::Stroke::new(2.0,blue));
- p.line_segment([egui::pos2(r.right(),y),egui::pos2(r.right()+4.0,y)],egui::Stroke::new(2.0,blue)); }
+fn draw_cpu_chip(ui: &mut egui::Ui, time: f32, animate: bool, load: f32) {
+    // Keep the existing 58x58 footprint and orbital animation; add detail only
+    // inside the chip so the CPU name and card layout remain unchanged.
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(58.0, 58.0), egui::Sense::hover());
+    let p = ui.painter();
+    let center = rect.center();
+    let activity = load.clamp(0.0, 1.0);
+    let wave = if animate { 0.5 + 0.5 * (time * (1.25 + activity * 2.0)).sin() } else { 0.35 };
+    let glow = (0.25 + activity * 0.55 + wave * 0.20).clamp(0.0, 1.0);
+    let blue = egui::Color32::from_rgb(105, 195, 255);
+    let cyan = egui::Color32::from_rgb(56, 189, 248);
+
+    // Existing rotating orbit, preserved.
+    if animate {
+        let radius = 24.0 + wave * 3.0;
+        p.circle_stroke(center, radius, egui::Stroke::new(1.0,
+            egui::Color32::from_rgba_unmultiplied(85, 170, 255, (18.0 + 45.0 * glow) as u8)));
+        p.circle_stroke(center, radius + 5.0, egui::Stroke::new(1.0,
+            egui::Color32::from_rgba_unmultiplied(80, 145, 225, (10.0 + 25.0 * (1.0 - wave)) as u8)));
+        for dot in 0..8 {
+            let angle = time * 0.65 + dot as f32 * std::f32::consts::TAU / 8.0;
+            let pos = center + egui::vec2(angle.cos(), angle.sin()) * (radius + 4.0);
+            p.circle_filled(pos, 1.2 + wave * 0.5,
+                egui::Color32::from_rgba_unmultiplied(130, 195, 255, (55.0 + 145.0 * glow) as u8));
+        }
+    }
+
+    // Dark PCB substrate with bevel and fine perimeter.
+    let board = egui::Rect::from_center_size(center, egui::vec2(34.0, 34.0));
+    p.rect_filled(board.expand(1.5), egui::Rounding::same(5.5), egui::Color32::from_rgb(7, 16, 29));
+    p.rect_filled(board, egui::Rounding::same(4.5), egui::Color32::from_rgb(17, 35, 55));
+    p.rect_stroke(board, egui::Rounding::same(4.5), egui::Stroke::new(1.0, egui::Color32::from_rgb(65, 111, 145)));
+    p.line_segment([board.left_top() + egui::vec2(5.0, 1.0), board.right_top() - egui::vec2(5.0, 1.0)],
+        egui::Stroke::new(1.0, egui::Color32::from_rgb(104, 160, 190)));
+
+    // Small gold/blue SMD components at the four PCB corners.
+    for (x, y) in [(-12.0, -12.0), (12.0, -12.0), (-12.0, 12.0), (12.0, 12.0)] {
+        let pos = center + egui::vec2(x, y);
+        p.rect_filled(egui::Rect::from_center_size(pos, egui::vec2(3.0, 2.0)),
+            egui::Rounding::same(0.6), egui::Color32::from_rgb(176, 143, 79));
+        p.circle_filled(pos, 0.65, egui::Color32::from_rgb(105, 205, 255));
+    }
+
+    // Frequent edge contacts.
+    for i in 0..7 {
+        let offset = -10.0 + i as f32 * 3.3;
+        let gold = egui::Color32::from_rgb(194, 157, 91);
+        p.line_segment([center + egui::vec2(offset, -18.0), center + egui::vec2(offset, -16.2)], egui::Stroke::new(1.1, gold));
+        p.line_segment([center + egui::vec2(offset, 16.2), center + egui::vec2(offset, 18.0)], egui::Stroke::new(1.1, gold));
+        p.line_segment([center + egui::vec2(-18.0, offset), center + egui::vec2(-16.2, offset)], egui::Stroke::new(1.1, gold));
+        p.line_segment([center + egui::vec2(16.2, offset), center + egui::vec2(18.0, offset)], egui::Stroke::new(1.1, gold));
+    }
+
+    // Metallic heat spreader: layered dark steel, bright upper edge and side notches.
+    let lid = egui::Rect::from_center_size(center, egui::vec2(25.0, 25.0));
+    p.rect_filled(lid.expand(1.0), egui::Rounding::same(3.2), egui::Color32::from_rgb(8, 15, 24));
+    p.rect_filled(lid, egui::Rounding::same(2.8), egui::Color32::from_rgb(82, 101, 119));
+    p.rect_filled(lid.shrink(1.4), egui::Rounding::same(2.0), egui::Color32::from_rgb(48, 62, 78));
+    p.line_segment([lid.left_top() + egui::vec2(3.0, 1.2), lid.right_top() - egui::vec2(3.0, 1.2)],
+        egui::Stroke::new(1.1, egui::Color32::from_rgb(174, 196, 211)));
+    for x in [-1.0, 1.0] {
+        let notch = egui::Rect::from_center_size(center + egui::vec2(x * 13.0, 0.0), egui::vec2(2.2, 6.0));
+        p.rect_filled(notch, egui::Rounding::same(0.5), egui::Color32::from_rgb(10, 20, 32));
+    }
+
+    // Translucent silicon window, circuit traces and a load-reactive luminous die.
+    let die = lid.shrink(5.0);
+    p.rect_filled(die, egui::Rounding::same(1.5), egui::Color32::from_rgb(8, 30, 48));
+    let trace = egui::Color32::from_rgba_unmultiplied(70, 190, 245, (90.0 + glow * 100.0) as u8);
+    for i in 0..4 {
+        let d = -4.5 + i as f32 * 3.0;
+        p.line_segment([egui::pos2(die.left() + 1.0, center.y + d), egui::pos2(center.x - 3.0, center.y + d)], egui::Stroke::new(0.65, trace));
+        p.line_segment([egui::pos2(center.x + 3.0, center.y + d), egui::pos2(die.right() - 1.0, center.y + d),], egui::Stroke::new(0.65, trace));
+        p.line_segment([egui::pos2(center.x + d, die.top() + 1.0), egui::pos2(center.x + d, center.y - 3.0)], egui::Stroke::new(0.65, trace));
+        p.line_segment([egui::pos2(center.x + d, center.y + 3.0), egui::pos2(center.x + d, die.bottom() - 1.0)], egui::Stroke::new(0.65, trace));
+    }
+    let core = egui::Rect::from_center_size(center, egui::vec2(7.0, 7.0));
+    p.rect_filled(core.expand(3.0), egui::Rounding::same(2.0),
+        egui::Color32::from_rgba_unmultiplied(56, 189, 248, (20.0 + 55.0 * glow) as u8));
+    p.rect_filled(core, egui::Rounding::same(1.2),
+        egui::Color32::from_rgb((35.0 + 25.0 * glow) as u8, (145.0 + 55.0 * glow) as u8, 248));
+    p.rect_stroke(core, egui::Rounding::same(1.2), egui::Stroke::new(0.8, egui::Color32::from_rgb(185, 235, 255)));
+
+    // Gold key marker on the lower-left corner.
+    let marker = vec![center + egui::vec2(-15.0, 15.0), center + egui::vec2(-10.0, 15.0), center + egui::vec2(-15.0, 10.0)];
+    p.add(egui::Shape::convex_polygon(marker, egui::Color32::from_rgb(224, 177, 82), egui::Stroke::NONE));
 }
 
 fn paint_running_border(ui: &egui::Ui, rect: egui::Rect, phase: f32, intensity: f32) {
@@ -513,7 +572,7 @@ impl GtsApp {
             .inner_margin(egui::Margin::same(18.0))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    draw_cpu_chip(ui, ui.input(|input| input.time) as f32, self.animations_enabled, self.animation_intensity);
+                    draw_cpu_chip(ui, ui.input(|input| input.time) as f32, self.animations_enabled, self.last_snapshot.as_ref().and_then(|snapshot| snapshot.load_percent).unwrap_or(0.0) / 100.0);
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new(&self.cpu_name).size(18.0).strong());
                         let topology = self.physical_cores
