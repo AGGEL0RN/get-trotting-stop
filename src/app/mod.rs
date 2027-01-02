@@ -340,7 +340,7 @@ impl GtsApp {
                         let fraction = gauge.clamp(0.0, 1.0);
                         for i in 0..=24 {
                             let t = i as f32 / 24.0;
-                            let angle = std::f32::consts::PI + t * std::f32::consts::PI;
+                            let angle = std::f32::consts::PI - t * std::f32::consts::PI;
                             let point = center + egui::vec2(angle.cos(), -angle.sin()) * radius;
                             track.push(point);
                             if t <= fraction { fill.push(point); }
@@ -673,10 +673,27 @@ impl GtsApp {
                                         let tint = if value >= 90.0 { egui::Color32::from_rgb(225, 75, 78) }
                                             else if value > 80.0 { egui::Color32::from_rgb(235, 145, 65) }
                                             else { egui::Color32::from_rgb(70, 155, 225) };
-                                        ui.add(egui::ProgressBar::new((value / 100.0).clamp(0.0, 1.0))
-                                            .fill(tint)
-                                            .desired_width(ui.available_width() - 52.0)
-                                            .desired_height(10.0));
+                                        let fraction = (value / 100.0).clamp(0.0, 1.0);
+                                        let (bar_rect, _) = ui.allocate_exact_size(egui::vec2((ui.available_width() - 52.0).max(40.0), 10.0), egui::Sense::hover());
+                                        let painter = ui.painter();
+                                        painter.rect_filled(bar_rect, egui::Rounding::same(5.0), egui::Color32::from_rgb(10, 15, 24));
+                                        painter.rect_stroke(bar_rect, egui::Rounding::same(5.0), egui::Stroke::new(1.0, egui::Color32::from_rgb(35, 48, 65)));
+                                        let fill_width = bar_rect.width() * fraction;
+                                        if fill_width > 0.5 {
+                                            let filled = egui::Rect::from_min_size(bar_rect.min, egui::vec2(fill_width, bar_rect.height()));
+                                            painter.rect_filled(filled.expand(2.0), egui::Rounding::same(6.0), egui::Color32::from_rgba_unmultiplied(tint.r(), tint.g(), tint.b(), 35));
+                                            for segment in 0..24 {
+                                                let start = segment as f32 / 24.0;
+                                                if start >= fraction { break; }
+                                                let end = ((segment + 1) as f32 / 24.0).min(fraction);
+                                                let mix = (start + end) * 0.5;
+                                                let base = egui::Color32::from_rgb(2, 132, 199);
+                                                let tip = tint;
+                                                let lerp = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * mix) as u8;
+                                                let color = egui::Color32::from_rgb(lerp(base.r(), tip.r()), lerp(base.g(), tip.g()), lerp(base.b(), tip.b()));
+                                                painter.rect_filled(egui::Rect::from_min_max(egui::pos2(bar_rect.left() + bar_rect.width() * start, bar_rect.top()), egui::pos2(bar_rect.left() + bar_rect.width() * end + 0.4, bar_rect.bottom())), egui::Rounding::same(4.0), color);
+                                            }
+                                        }
                                         ui.label(egui::RichText::new(format!("{value:5.1}%")).monospace().size(10.0));
                                     } else {
                                         ui.label("Сбор данных…");
