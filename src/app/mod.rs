@@ -9,14 +9,29 @@ use serde::{Deserialize, Serialize};
 use crate::hardware::{HardwareBackend, MetricSource};
 use crate::update::{UpdateChecker, UpdateInfo};
 fn animated_switch(ui: &mut egui::Ui, label: &str, value: &mut bool) {
- ui.horizontal(|ui| { ui.label(label); ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui| {
- let (r,response)=ui.allocate_exact_size(egui::vec2(54.0,28.0),egui::Sense::click()); status_tooltip(&response, label, *value, "Переключатель включён: эффект применяется к интерфейсу.", "Переключатель выключен: соответствующий визуальный эффект не отрисовывается."); if response.clicked(){*value=!*value;}
- let t=ui.ctx().animate_bool(response.id,*value); let off=egui::Color32::from_rgb(63,70,83); let on=egui::Color32::from_rgb(40,175,105);
- let mix=|a:u8,b:u8| (a as f32+(b as f32-a as f32)*t) as u8;
- let color=egui::Color32::from_rgb(mix(off.r(),on.r()),mix(off.g(),on.g()),mix(off.b(),on.b()));
- ui.painter().rect_filled(r,egui::Rounding::same(14.0),color); let x=egui::lerp((r.left()+14.0)..=(r.right()-14.0),t);
- ui.painter().circle_filled(egui::pos2(x,r.center().y),11.0,egui::Color32::WHITE);
- }); });
+ let (active_text, inactive_text) = match label {
+     "Плавные анимации интерфейса" => ("Плавные переходы между страницами и появление элементов включены.", "Переходы отображаются без дополнительной анимации."),
+     "Бегущая подсветка кнопок и карточек" => ("При наведении и активности элементов показывается мягкая голубая подсветка.", "Динамическая подсветка кнопок и карточек отключена."),
+     "Анимированный многослойный фон" => ("Фоновые слои и декоративные движения анимируются.", "Фон остаётся статичным, без фоновых анимаций."),
+     "Запускать GTS вместе с Windows" => ("GTS будет запускаться автоматически при входе в Windows.", "Автоматический запуск GTS при входе в Windows отключён."),
+     _ => ("Параметр включён и применяется.", "Параметр выключен и не применяется."),
+ };
+ ui.horizontal(|ui| {
+     ui.label(label);
+     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+         let (r, response) = ui.allocate_exact_size(egui::vec2(46.0, 24.0), egui::Sense::click());
+         status_tooltip(&response, label, *value, active_text, inactive_text);
+         if response.clicked() { *value = !*value; }
+         let t = ui.ctx().animate_bool(response.id, *value);
+         let off = egui::Color32::from_rgb(63, 70, 83);
+         let on = egui::Color32::from_rgb(40, 175, 105);
+         let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t) as u8;
+         let color = egui::Color32::from_rgb(mix(off.r(), on.r()), mix(off.g(), on.g()), mix(off.b(), on.b()));
+         ui.painter().rect_filled(r, egui::Rounding::same(12.0), color);
+         let x = egui::lerp((r.left() + 12.0)..=(r.right() - 12.0), t);
+         ui.painter().circle_filled(egui::pos2(x, r.center().y), 9.0, egui::Color32::WHITE);
+     });
+ });
 }
 
 fn status_tooltip(response: &egui::Response, title: &str, enabled: bool, active_text: &str, inactive_text: &str) {
@@ -32,9 +47,9 @@ fn status_tooltip(response: &egui::Response, title: &str, enabled: bool, active_
                     ui.strong(title);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let (label, color) = if enabled {
-                            ("ВКЛ / ДОСТУПНО", egui::Color32::from_rgb(48, 170, 125))
+                            ("ВКЛ", egui::Color32::from_rgb(48, 170, 125))
                         } else {
-                            ("ВЫКЛ / НЕДОСТУПНО", egui::Color32::from_rgb(190, 105, 85))
+                            ("ВЫКЛ", egui::Color32::from_rgb(190, 105, 85))
                         };
                         egui::Frame::none().fill(color.linear_multiply(0.22))
                             .rounding(egui::Rounding::same(5.0))
@@ -370,7 +385,7 @@ impl GtsApp {
             .fill(egui::Color32::from_rgb(22, 28, 40))
             .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(55, 72, 94)))
             .rounding(egui::Rounding::same(13.0))
-            .inner_margin(egui::Margin::same(16.0))
+            .inner_margin(egui::Margin::same(11.0))
             .show(ui, |ui| {
                 ui.set_min_width(145.0);
                 ui.horizontal(|ui| {
@@ -603,7 +618,7 @@ impl GtsApp {
             Self::metric_card(&mut columns[1], "ЗАГРУЗКА CPU", load, "Общая загрузка", "activity", snapshot.and_then(|s| s.load_percent).map(|v| if v >= 90.0 { egui::Color32::from_rgb(238, 82, 82) } else if v >= 80.0 { egui::Color32::from_rgb(238, 155, 70) } else { egui::Color32::from_rgb(83, 169, 245) }).unwrap_or(egui::Color32::from_rgb(83, 169, 245)), snapshot.and_then(|s| s.load_percent).unwrap_or(0.0) / 100.0, metric_time + 1.1, self.animations_enabled);
             Self::metric_card(&mut columns[2], "ТЕМПЕРАТУРА", temperature, "Датчик CPU, если доступен", "thermometer", snapshot.and_then(|s| s.temperature_c).map(|v| if v >= 85.0 { egui::Color32::from_rgb(238, 82, 82) } else if v >= 70.0 { egui::Color32::from_rgb(238, 155, 70) } else { egui::Color32::from_rgb(83, 169, 245) }).unwrap_or(egui::Color32::from_rgb(83, 169, 245)), snapshot.and_then(|s| s.temperature_c).unwrap_or(0.0) / 100.0, metric_time + 2.2, self.animations_enabled);
         });
-        ui.add_space(12.0);
+        ui.add_space(7.0);
         egui::Frame::group(ui.style())
             .fill(egui::Color32::from_rgb(27, 33, 43))
             .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(47, 59, 76)))
@@ -1145,11 +1160,14 @@ impl GtsApp {
                     });
                 });
                 ui.label(egui::RichText::new("Настрой анимацию переходов, подсветку элементов и динамический фон.").size(11.0).color(egui::Color32::from_rgb(145, 160, 180)));
-                ui.add_space(8.0);
+                ui.add_space(5.0);
+                ui.label(egui::RichText::new("АНИМАЦИЯ").size(9.0).strong().color(egui::Color32::from_rgb(105, 185, 255)));
                 animated_switch(ui, "Плавные анимации интерфейса", &mut self.animations_enabled);
+                ui.separator();
                 animated_switch(ui, "Бегущая подсветка кнопок и карточек", &mut self.glow_enabled);
+                ui.separator();
                 animated_switch(ui, "Анимированный многослойный фон", &mut self.background_enabled);
-                ui.add_space(6.0);
+                ui.add_space(4.0);
                 let intensity_response = ui.add(egui::Slider::new(&mut self.animation_intensity, 10.0..=100.0).text("Интенсивность эффектов").suffix(" %"));
                 status_tooltip(&intensity_response, "Интенсивность эффектов", true,
                     "Регулирует выраженность анимации и подсветки. Текущее значение применяется сразу.",
@@ -1190,6 +1208,7 @@ impl GtsApp {
             .inner_margin(egui::Margin::same(16.0))
             .show(ui, |ui| {
                 ui.heading("Запуск и система");
+                ui.label(egui.RichText::new("ПРАВА И АВТОЗАПУСК").size(9.0).strong().color(egui::Color32::from_rgb(105, 185, 255)));
                 if crate::privileges::is_elevated() {
                     ui.colored_label(egui::Color32::from_rgb(105, 210, 145), "● GTS запущена с правами администратора");
                     ui.small("Расширенный доступ к аппаратным датчикам и системным интерфейсам разрешён, если их предоставляет драйвер.");
