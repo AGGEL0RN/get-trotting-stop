@@ -394,7 +394,7 @@ impl GtsApp {
         let selected = self.page == page;
         let color = if selected { egui::Color32::WHITE } else { egui::Color32::from_rgb(165, 180, 200) };
         let button = egui::Button::new(
-            egui::RichText::new(label)
+            egui::RichText::new(format!("   {label}"))
                 .size(13.0)
                 .color(if selected { egui::Color32::WHITE } else { egui::Color32::from_rgb(180, 190, 205) }),
         )
@@ -443,6 +443,17 @@ impl GtsApp {
                 p.rect_stroke(egui::Rect::from_center_size(point(0.0, 3.0), egui::vec2(13.0, 10.0)), egui::Rounding::same(1.5), stroke);
                 p.line_segment([point(-2.0, 8.0), point(-2.0, 3.0)], stroke);
                 p.line_segment([point(2.0, 8.0), point(2.0, 3.0)], stroke);
+            }
+            "gauge" => {
+                p.circle_stroke(center, 7.0, stroke);
+                p.line_segment([point(0.0, 0.0), point(4.5, -4.0)], stroke);
+                p.circle_filled(center, 1.6, color);
+            }
+            "thermometer" => {
+                p.line_segment([point(0.0, -7.0), point(0.0, 4.0)], stroke);
+                p.circle_stroke(point(0.0, 6.0), 3.2, stroke);
+                p.line_segment([point(-2.2, -7.0), point(2.2, -7.0)], stroke);
+                p.line_segment([point(-2.2, -3.0), point(0.0, -3.0)], stroke);
             }
             "activity" => {
                 p.line_segment([point(-8.0, 7.0), point(-8.0, -7.0)], stroke);
@@ -512,9 +523,9 @@ impl GtsApp {
 
         let metric_time = ui.input(|input| input.time) as f32;
         ui.columns(3, |columns| {
-            Self::metric_card(&mut columns[0], "ЧАСТОТА CPU", frequency, "Эффективная оценка", "activity", egui::Color32::from_rgb(83, 169, 245), metric_time, self.animations_enabled);
+            Self::metric_card(&mut columns[0], "ЧАСТОТА CPU", frequency, "Эффективная оценка", "gauge", egui::Color32::from_rgb(83, 169, 245), metric_time, self.animations_enabled);
             Self::metric_card(&mut columns[1], "ЗАГРУЗКА CPU", load, "Общая загрузка", "activity", snapshot.and_then(|s| s.load_percent).map(|v| if v >= 90.0 { egui::Color32::from_rgb(238, 82, 82) } else if v >= 80.0 { egui::Color32::from_rgb(238, 155, 70) } else { egui::Color32::from_rgb(83, 169, 245) }).unwrap_or(egui::Color32::from_rgb(83, 169, 245)), metric_time + 1.1, self.animations_enabled);
-            Self::metric_card(&mut columns[2], "ТЕМПЕРАТУРА", temperature, "Датчик CPU, если доступен", "activity", snapshot.and_then(|s| s.temperature_c).map(|v| if v >= 85.0 { egui::Color32::from_rgb(238, 82, 82) } else if v >= 70.0 { egui::Color32::from_rgb(238, 155, 70) } else { egui::Color32::from_rgb(83, 169, 245) }).unwrap_or(egui::Color32::from_rgb(83, 169, 245)), metric_time + 2.2, self.animations_enabled);
+            Self::metric_card(&mut columns[2], "ТЕМПЕРАТУРА", temperature, "Датчик CPU, если доступен", "thermometer", snapshot.and_then(|s| s.temperature_c).map(|v| if v >= 85.0 { egui::Color32::from_rgb(238, 82, 82) } else if v >= 70.0 { egui::Color32::from_rgb(238, 155, 70) } else { egui::Color32::from_rgb(83, 169, 245) }).unwrap_or(egui::Color32::from_rgb(83, 169, 245)), metric_time + 2.2, self.animations_enabled);
         });
         ui.add_space(12.0);
         egui::Frame::group(ui.style())
@@ -586,8 +597,8 @@ impl GtsApp {
                     let mut area = smooth.clone();
                     area.push(egui::pos2(plot.right(), plot.bottom()));
                     area.push(egui::pos2(plot.left(), plot.bottom()));
-                    painter.add(egui::Shape::convex_polygon(area,
-                        egui::Color32::from_rgba_unmultiplied(65, 155, 235, 32), egui::Stroke::NONE));
+                    painter.add(egui::Shape::Path(egui::epaint::PathShape::closed(
+                        area, egui::Color32::from_rgba_unmultiplied(65, 155, 235, 32), egui::Stroke::NONE)));
                     if self.animations_enabled {
                         painter.add(egui::Shape::line(smooth.clone(), egui::Stroke::new(6.0,
                             egui::Color32::from_rgba_unmultiplied(55, 155, 235, 22))));
@@ -637,9 +648,9 @@ impl GtsApp {
                                             else { egui::Color32::from_rgb(70, 155, 225) };
                                         ui.add(egui::ProgressBar::new((value / 100.0).clamp(0.0, 1.0))
                                             .fill(tint)
-                                            .desired_width(ui.available_width() - 48.0)
-                                            .desired_height(10.0)
-                                            .text(format!("{value:.0}%")));
+                                            .desired_width(ui.available_width() - 52.0)
+                                            .desired_height(10.0));
+                                        ui.label(egui::RichText::new(format!("{value:5.1}%")).monospace().size(10.0));
                                     } else {
                                         ui.label("Сбор данных…");
                                     }
