@@ -594,11 +594,20 @@ impl GtsApp {
                         }
                     }
                     smooth.push(*raw.last().unwrap());
-                    let mut area = smooth.clone();
-                    area.push(egui::pos2(plot.right(), plot.bottom()));
-                    area.push(egui::pos2(plot.left(), plot.bottom()));
-                    painter.add(egui::Shape::Path(egui::epaint::PathShape::closed(
-                        area, egui::Color32::from_rgba_unmultiplied(65, 155, 235, 32), egui::Stroke::NONE)));
+                    for (index, pair) in smooth.windows(2).enumerate() {
+                        let alpha = (10.0 + 24.0 * (index as f32 / smooth.len().max(1) as f32)) as u8;
+                        let quad = vec![
+                            pair[0],
+                            pair[1],
+                            egui::pos2(pair[1].x, plot.bottom()),
+                            egui::pos2(pair[0].x, plot.bottom()),
+                        ];
+                        painter.add(egui::Shape::convex_polygon(
+                            quad,
+                            egui::Color32::from_rgba_unmultiplied(65, 155, 235, alpha),
+                            egui::Stroke::NONE,
+                        ));
+                    }
                     if self.animations_enabled {
                         painter.add(egui::Shape::line(smooth.clone(), egui::Stroke::new(6.0,
                             egui::Color32::from_rgba_unmultiplied(55, 155, 235, 22))));
