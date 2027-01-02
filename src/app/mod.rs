@@ -1208,7 +1208,12 @@ impl GtsApp {
             .inner_margin(egui::Margin::same(16.0))
             .show(ui, |ui| {
                 ui.heading("Запуск и система");
-                ui.label(egui.RichText::new("ПРАВА И АВТОЗАПУСК").size(9.0).strong().color(egui::Color32::from_rgb(105, 185, 255)));
+                ui.add(egui::Label::new(
+                    egui::RichText::new("ПРАВА И АВТОЗАПУСК")
+                        .size(9.0)
+                        .strong()
+                        .color(egui::Color32::from_rgb(105, 185, 255)),
+                ));
                 if crate::privileges::is_elevated() {
                     ui.colored_label(egui::Color32::from_rgb(105, 210, 145), "● GTS запущена с правами администратора");
                     ui.small("Расширенный доступ к аппаратным датчикам и системным интерфейсам разрешён, если их предоставляет драйвер.");
