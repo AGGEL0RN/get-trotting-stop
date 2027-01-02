@@ -10,13 +10,41 @@ use crate::hardware::{HardwareBackend, MetricSource};
 use crate::update::{UpdateChecker, UpdateInfo};
 fn animated_switch(ui: &mut egui::Ui, label: &str, value: &mut bool) {
  ui.horizontal(|ui| { ui.label(label); ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui| {
- let (r,response)=ui.allocate_exact_size(egui::vec2(54.0,28.0),egui::Sense::click()); if response.clicked(){*value=!*value;}
+ let (r,response)=ui.allocate_exact_size(egui::vec2(54.0,28.0),egui::Sense::click()); status_tooltip(&response, label, *value, "Переключатель включён: эффект применяется к интерфейсу.", "Переключатель выключен: соответствующий визуальный эффект не отрисовывается."); if response.clicked(){*value=!*value;}
  let t=ui.ctx().animate_bool(response.id,*value); let off=egui::Color32::from_rgb(63,70,83); let on=egui::Color32::from_rgb(40,175,105);
  let mix=|a:u8,b:u8| (a as f32+(b as f32-a as f32)*t) as u8;
  let color=egui::Color32::from_rgb(mix(off.r(),on.r()),mix(off.g(),on.g()),mix(off.b(),on.b()));
  ui.painter().rect_filled(r,egui::Rounding::same(14.0),color); let x=egui::lerp((r.left()+14.0)..=(r.right()-14.0),t);
  ui.painter().circle_filled(egui::pos2(x,r.center().y),11.0,egui::Color32::WHITE);
  }); });
+}
+
+fn status_tooltip(response: &egui::Response, title: &str, enabled: bool, active_text: &str, inactive_text: &str) {
+    response.clone().on_hover_ui(|ui| {
+        ui.set_max_width(280.0);
+        egui::Frame::none()
+            .fill(egui::Color32::from_rgb(22, 27, 38))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(42, 52, 71)))
+            .rounding(egui::Rounding::same(8.0))
+            .inner_margin(egui::Margin::same(10.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong(title);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let (label, color) = if enabled {
+                            ("ВКЛ / ДОСТУПНО", egui::Color32::from_rgb(48, 170, 125))
+                        } else {
+                            ("ВЫКЛ / НЕДОСТУПНО", egui::Color32::from_rgb(190, 105, 85))
+                        };
+                        egui::Frame::none().fill(color.linear_multiply(0.22))
+                            .rounding(egui::Rounding::same(5.0))
+                            .inner_margin(egui::Margin::symmetric(6.0, 3.0))
+                            .show(ui, |ui| { ui.label(egui::RichText::new(label).size(9.0).strong().color(color)); });
+                    });
+                });
+                ui.add_space(4.0);
+                ui.label(if enabled { active_text } else { inactive_text });
+            });
 }
 
 fn draw_cpu_chip(ui: &mut egui::Ui, time: f32, animate: bool, _load: f32) {
@@ -380,6 +408,10 @@ impl GtsApp {
                     });
                 });
             });
+        let available = value != "Н/Д" && value != "Сбор данных…";
+        status_tooltip(&response.response, title, available,
+            detail,
+            "Показатель сейчас недоступен: системный источник ещё не предоставил значение или датчик не обнаружен.");
         let rect = response.response.rect;
         ui.painter().rect_stroke(rect, egui::Rounding::same(13.0), egui::Stroke::new(1.0, egui::Color32::from_rgb(66, 86, 112)));
         ui.painter().rect_stroke(rect.shrink(1.5), egui::Rounding::same(12.0), egui::Stroke::new(0.7, egui::Color32::from_rgba_unmultiplied(110, 165, 220, 32)));
@@ -444,6 +476,9 @@ impl GtsApp {
         .rounding(egui::Rounding::same(8.0))
         .min_size(egui::vec2(158.0, 36.0));
         let response = ui.add(button);
+        status_tooltip(&response, label, selected,
+            "Этот раздел открыт. Нажатие обновит его содержимое и оставит текущую страницу активной.",
+            "Раздел доступен. Нажми, чтобы открыть соответствующие инструменты и показатели.");
         let icon_center = egui::pos2(response.rect.left() + 18.0, response.rect.center().y);
         Self::draw_ui_icon(ui, icon_center, icon, color);
         if response.clicked() {
