@@ -20,6 +20,11 @@ cargo test --all-targets
 cargo build --release
 ```
 
+## Administrator permissions
+
+- Windows builds request elevation through the standard UAC prompt at startup. If the prompt is declined, GTS continues without elevation and hardware sensors or system operations requiring administrator access may be unavailable.
+- Linux builds do not automatically elevate. Hardware interfaces requiring root permissions may remain unavailable in a normal user session; avoid running the full graphical application as root unless necessary.
+
 ## Platform support and limitations
 
 GTS targets Windows x64 and Linux x64. Read-only monitoring does not require administrator privileges. Hardware readings depend on the operating system, CPU, drivers and exposed interfaces.
