@@ -45,6 +45,7 @@ fn status_tooltip(response: &egui::Response, title: &str, enabled: bool, active_
                 ui.add_space(4.0);
                 ui.label(if enabled { active_text } else { inactive_text });
             });
+    });
 }
 
 fn draw_cpu_chip(ui: &mut egui::Ui, time: f32, animate: bool, _load: f32) {
