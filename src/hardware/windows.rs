@@ -1,4 +1,7 @@
 use std::io::{BufRead, BufReader};
+use std::fs;
+use std::path::PathBuf;
+use serde::{Deserialize, Serialize};
 use std::mem::size_of;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
@@ -32,11 +35,29 @@ extern "system" {
  fn NtQuerySystemInformation(class:u32, information:*mut std::ffi::c_void, length:u32, return_length:*mut u32)->i32;
 }
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 struct Guid { data1:u32, data2:u16, data3:u16, data4:[u8;8] }
 
 const SUB_PROCESSOR: Guid = Guid { data1:0x54533251, data2:0x82be, data3:0x4824, data4:[0x96,0xc1,0x47,0xb6,0x0b,0x74,0x0d,0x00] };
 const PROCESSOR_MAX_FREQUENCY: Guid = Guid { data1:0x75b0ae3f, data2:0xbce0, data3:0x45a7, data4:[0x8c,0x89,0xc9,0x61,0x1c,0x25,0xe1,0x00] };
+
+const PROCESSOR_THROTTLE_MIN: Guid = Guid { data1:0x893dee8e, data2:0x2bef, data3:0x41e0, data4:[0x89,0xc6,0xb5,0x5d,0x09,0x29,0x96,0x4c] };
+const PROCESSOR_THROTTLE_MAX: Guid = Guid { data1:0xbc5038f7, data2:0x23e0, data3:0x4960, data4:[0x96,0xda,0x33,0xab,0xaf,0x59,0x35,0xec] };
+const PROCESSOR_PERF_BOOST_MODE: Guid = Guid { data1:0xbe337238, data2:0x0d82, data3:0x4146, data4:[0xa9,0x60,0x4f,0x37,0x49,0xd4,0x70,0xc7] };
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+struct PowerValues { ac: u32, dc: u32 }
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+struct PowerBackup {
+    version: u32,
+    scheme: Guid,
+    max_frequency: PowerValues,
+    throttle_min: PowerValues,
+    throttle_max: PowerValues,
+    boost_mode: PowerValues,
+}
+
 
 #[link(name="powrprof")] extern "system" {
  fn CallNtPowerInformation(level:u32,input:*const std::ffi::c_void,input_len:u32,output:*mut std::ffi::c_void,output_len:u32)->i32;
@@ -165,9 +186,130 @@ impl Drop for SensorBridge {
     }
 }
 
-pub struct WindowsBackend { previous_times:Mutex<Option<SystemTimes>>,previous_processor_times:Mutex<Vec<ProcessorTimes>>,pdH:Mutex<PdhState>,sensor_bridge:Mutex<Option<SensorBridge>> }
+pub struct WindowsBackend { previous_times:Mutex<Option<SystemTimes>>,previous_processor_times:Mutex<Vec<ProcessorTimes>>,pdH:Mutex<PdhState>,sensor_bridge:Mutex<Option<SensorBridge>>,power_backup:Mutex<Option<PowerBackup>> }
 impl WindowsBackend {
- pub fn new()->Self{Self{previous_times:Mutex::new(None),previous_processor_times:Mutex::new(Vec::new()),pdH:Mutex::new(PdhState::new()),sensor_bridge:Mutex::new(SensorBridge::start())}}
+ pub fn new()->Self{let _=Self::restore_pending_backup();Self{previous_times:Mutex::new(None),previous_processor_times:Mutex::new(Vec::new()),pdH:Mutex::new(PdhState::new()),sensor_bridge:Mutex::new(SensorBridge::start()),power_backup:Mutex::new(None)}}
+
+
+ fn backup_path() -> Result<PathBuf, HardwareError> {
+  let root=std::env::var_os("LOCALAPPDATA").ok_or(HardwareError::DeviceUnavailable)?;
+  Ok(PathBuf::from(root).join("GetTrottingStop").join("power_restore.json"))
+ }
+ fn active_scheme() -> Result<Guid, HardwareError> {
+  let mut scheme:*mut Guid=std::ptr::null_mut();
+  let status=unsafe{PowerGetActiveScheme(std::ptr::null_mut(),&mut scheme)};
+  if status!=0||scheme.is_null(){return Err(HardwareError::ReadError(format!("PowerGetActiveScheme failed ({status})")));}
+  let value=unsafe{*scheme};
+  unsafe{LocalFree(scheme.cast());}
+  Ok(value)
+ }
+ fn read_power_values(scheme:&Guid,setting:&Guid)->Result<PowerValues,HardwareError>{
+  let mut ac=0u32;let mut dc=0u32;
+  let a=unsafe{PowerReadACValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,setting,&mut ac)};
+  let d=unsafe{PowerReadDCValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,setting,&mut dc)};
+  if a!=0||d!=0{return Err(HardwareError::ReadError(format!("Could not read AC/DC power policy values ({a}/{d})")));}
+  Ok(PowerValues{ac,dc})
+ }
+ fn write_power_values(scheme:&Guid,setting:&Guid,values:PowerValues)->Result<(),HardwareError>{
+  let a=unsafe{PowerWriteACValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,setting,values.ac)};
+  if a!=0{return Err(HardwareError::WriteError(format!("Could not write AC power policy value ({a})")));}
+  let d=unsafe{PowerWriteDCValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,setting,values.dc)};
+  if d!=0{return Err(HardwareError::WriteError(format!("Could not write DC power policy value ({d})")));}
+  Ok(())
+ }
+ fn capture_backup(scheme:Guid)->Result<PowerBackup,HardwareError>{
+  Ok(PowerBackup{version:1,scheme,
+   max_frequency:Self::read_power_values(&scheme,&PROCESSOR_MAX_FREQUENCY)?,
+   throttle_min:Self::read_power_values(&scheme,&PROCESSOR_THROTTLE_MIN)?,
+   throttle_max:Self::read_power_values(&scheme,&PROCESSOR_THROTTLE_MAX)?,
+   boost_mode:Self::read_power_values(&scheme,&PROCESSOR_PERF_BOOST_MODE)?})
+ }
+ fn persist_backup(backup:&PowerBackup)->Result<(),HardwareError>{
+  let path=Self::backup_path()?;
+  let parent=path.parent().ok_or(HardwareError::DeviceUnavailable)?;
+  fs::create_dir_all(parent).map_err(|e|HardwareError::WriteError(format!("Cannot create power recovery folder: {e}")))?;
+  let temp=path.with_extension("json.tmp");
+  let bytes=serde_json::to_vec_pretty(backup).map_err(|e|HardwareError::WriteError(format!("Cannot encode power recovery state: {e}")))?;
+  let mut file=fs::File::create(&temp).map_err(|e|HardwareError::WriteError(format!("Cannot create power recovery state: {e}")))?;
+  use std::io::Write;
+  file.write_all(&bytes).and_then(|_|file.sync_all()).map_err(|e|HardwareError::WriteError(format!("Cannot persist power recovery state: {e}")))?;
+  fs::rename(&temp,&path).map_err(|e|HardwareError::WriteError(format!("Cannot finalize power recovery state: {e}")))?;
+  Ok(())
+ }
+ fn remove_backup_file()->Result<(),HardwareError>{
+  let path=Self::backup_path()?;
+  match fs::remove_file(path){Ok(())=>Ok(()),Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(()),Err(e)=>Err(HardwareError::WriteError(format!("Could not remove restored power state: {e}")))}
+ }
+ fn restore_backup_values(backup:&PowerBackup)->Result<(),HardwareError>{
+  let mut first_error:Option<HardwareError>=None;
+  for (setting,values) in [
+   (&PROCESSOR_MAX_FREQUENCY,backup.max_frequency),
+   (&PROCESSOR_THROTTLE_MIN,backup.throttle_min),
+   (&PROCESSOR_THROTTLE_MAX,backup.throttle_max),
+   (&PROCESSOR_PERF_BOOST_MODE,backup.boost_mode),
+  ] {
+   if let Err(error)=Self::write_power_values(&backup.scheme,setting,values){if first_error.is_none(){first_error=Some(error);}}
+  }
+  let activate=unsafe{PowerSetActiveScheme(std::ptr::null_mut(),&backup.scheme)};
+  if activate!=0&&first_error.is_none(){first_error=Some(HardwareError::WriteError(format!("Could not reactivate original power plan ({activate})")));}
+  match first_error{Some(error)=>Err(error),None=>Ok(())}
+ }
+ fn restore_pending_backup()->Result<(),HardwareError>{
+  let path=Self::backup_path()?;
+  let bytes=match fs::read(&path){Ok(bytes)=>bytes,Err(e) if e.kind()==std::io::ErrorKind::NotFound=>return Ok(()),Err(e)=>return Err(HardwareError::ReadError(format!("Cannot read pending power recovery state: {e}")))};
+  let backup:PowerBackup=serde_json::from_slice(&bytes).map_err(|e|HardwareError::ReadError(format!("Pending power recovery file is invalid: {e}")))?;
+  if backup.version!=1{return Err(HardwareError::ReadError("Unsupported power recovery file version; file was preserved".into()));}
+  Self::restore_backup_values(&backup)?;
+  Self::remove_backup_file()
+ }
+ fn apply_power_target(&self,target_mhz:u32)->Result<(),HardwareError>{
+  if target_mhz!=0&&!(100..=64_000).contains(&target_mhz){return Err(HardwareError::WriteError("Enter 0 (restore) or a value from 100 to 64000 MHz".into()));}
+  let mut guard=self.power_backup.lock().unwrap_or_else(|p|p.into_inner());
+  let path=Self::backup_path()?;
+  if guard.is_none(){
+   if path.exists(){return Err(HardwareError::WriteError("An earlier power-plan recovery file is still pending. Restart GTS to restore it before applying new limits.".into()));}
+   let backup=Self::capture_backup(Self::active_scheme()?)?;
+   Self::persist_backup(&backup)?;
+   *guard=Some(backup);
+  }
+  let backup=guard.expect("backup was just initialized");
+  if target_mhz==0 {
+   Self::restore_backup_values(&backup)?;
+   Self::remove_backup_file()?;
+   *guard=None;
+   return Ok(());
+  }
+  let writes=if target_mhz<800 {
+   let percent=((u64::from(target_mhz)*100)/800).clamp(5,100) as u32;
+   [
+    (PROCESSOR_MAX_FREQUENCY,PowerValues{ac:800,dc:800}),
+    (PROCESSOR_THROTTLE_MIN,PowerValues{ac:5,dc:5}),
+    (PROCESSOR_THROTTLE_MAX,PowerValues{ac:percent,dc:percent}),
+    (PROCESSOR_PERF_BOOST_MODE,PowerValues{ac:0,dc:0}),
+   ]
+  } else {
+   [
+    (PROCESSOR_MAX_FREQUENCY,PowerValues{ac:target_mhz,dc:target_mhz}),
+    (PROCESSOR_THROTTLE_MIN,backup.throttle_min),
+    (PROCESSOR_THROTTLE_MAX,backup.throttle_max),
+    (PROCESSOR_PERF_BOOST_MODE,backup.boost_mode),
+   ]
+  };
+  for (setting,values) in writes {
+   if let Err(error)=Self::write_power_values(&backup.scheme,&setting,values){
+    let rollback=Self::restore_backup_values(&backup);
+    if rollback.is_ok(){let _=Self::remove_backup_file();*guard=None;}
+    return Err(HardwareError::WriteError(format!("Power-plan update failed: {error}; rollback: {}",rollback.err().map(|e|e.to_string()).unwrap_or_else(||"restored".into()))));
+   }
+  }
+  let status=unsafe{PowerSetActiveScheme(std::ptr::null_mut(),&backup.scheme)};
+  if status!=0{
+   let rollback=Self::restore_backup_values(&backup);
+   if rollback.is_ok(){let _=Self::remove_backup_file();*guard=None;}
+   return Err(HardwareError::WriteError(format!("Windows could not activate the updated power plan ({status}); rollback: {}",rollback.err().map(|e|e.to_string()).unwrap_or_else(||"restored".into()))));
+  }
+  Ok(())
+ }
 
  /// Reads the active Windows maximum-frequency policy in MHz.
  /// A value of zero means that Windows has no explicit frequency cap.
@@ -187,36 +329,6 @@ impl WindowsBackend {
 
  /// Applies a numeric MHz ceiling to both AC and DC power policy.
  /// Zero removes the explicit cap and restores OS-managed frequency selection.
- fn write_max_frequency_policy(max_mhz:u32)->Result<(),HardwareError>{
-  if max_mhz!=0 && !(100..=64_000).contains(&max_mhz){
-   return Err(HardwareError::WriteError("Maximum frequency must be 0 (unlimited) or between 100 and 64000 MHz".into()));
-  }
-  let mut scheme:*mut Guid=std::ptr::null_mut();
-  let status=unsafe{PowerGetActiveScheme(std::ptr::null_mut(),&mut scheme)};
-  if status!=0||scheme.is_null(){return Err(HardwareError::DeviceUnavailable);}
-  let mut old_ac=0u32;let mut old_dc=0u32;
-  let read_ok=unsafe{
-   PowerReadACValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MAX_FREQUENCY,&mut old_ac)==0 &&
-   PowerReadDCValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MAX_FREQUENCY,&mut old_dc)==0
-  };
-  if !read_ok{unsafe{LocalFree(scheme.cast());}return Err(HardwareError::Unsupported);}
-  let write_ok=unsafe{
-   PowerWriteACValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MAX_FREQUENCY,max_mhz)==0 &&
-   PowerWriteDCValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MAX_FREQUENCY,max_mhz)==0
-  };
-  if !write_ok{
-   unsafe{
-    PowerWriteACValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MAX_FREQUENCY,old_ac);
-    PowerWriteDCValueIndex(std::ptr::null_mut(),scheme,&SUB_PROCESSOR,&PROCESSOR_MAX_FREQUENCY,old_dc);
-    LocalFree(scheme.cast());
-   }
-   return Err(HardwareError::WriteError("Windows rejected the MHz limit; previous AC/DC values were restored".into()));
-  }
-  let apply_status=unsafe{PowerSetActiveScheme(std::ptr::null_mut(),scheme)};
-  unsafe{LocalFree(scheme.cast());}
-  if apply_status!=0{return Err(HardwareError::WriteError(format!("MHz limit was written but Windows could not activate the power plan (code {apply_status})")));}
-  Ok(())
- }
  fn read_system_times()->Result<SystemTimes,HardwareError>{
   let mut idle=FileTime::default();let mut kernel=FileTime::default();let mut user=FileTime::default();
   if unsafe{GetSystemTimes(&mut idle,&mut kernel,&mut user)}==0{return Err(HardwareError::DeviceUnavailable)}
@@ -290,7 +402,7 @@ impl HardwareBackend for WindowsBackend{
  fn set_frequency_limits(&self,min_khz:u64,max_khz:u64)->Result<(),HardwareError>{
   if min_khz!=0{return Err(HardwareError::Unsupported);}
   let max_mhz=u32::try_from(max_khz).map_err(|_|HardwareError::WriteError("Maximum frequency is outside the supported numeric range".into()))?;
-  Self::write_max_frequency_policy(max_mhz)
+  self.apply_power_target(max_mhz)
  }
  fn read_snapshot(&self)->Result<CpuSnapshot,HardwareError>{
   let load=self.calculate_load(Self::read_system_times()?);
@@ -307,5 +419,14 @@ impl HardwareBackend for WindowsBackend{
   let temperature = self.sensor_bridge.lock().unwrap_or_else(|p| p.into_inner())
       .as_mut().and_then(SensorBridge::latest);
   Ok(CpuSnapshot{frequency_mhz:frequency,temperature_c:temperature,temperature_source:temperature.map(|_|MetricSource::LibreHardwareMonitor),load_percent:load,cores,frequency_source:source,load_source:load.map(|_|MetricSource::WindowsSystemTimes),..CpuSnapshot::default()})
+ }
+}
+
+impl Drop for WindowsBackend {
+ fn drop(&mut self) {
+  let backup=self.power_backup.get_mut().unwrap_or_else(|p|p.into_inner()).take();
+  if let Some(backup)=backup {
+   if Self::restore_backup_values(&backup).is_ok(){let _=Self::remove_backup_file();}
+  }
  }
 }

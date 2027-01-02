@@ -537,14 +537,15 @@ impl GtsApp {
                 p.circle_filled(center, 1.6, color);
             }
             "thermometer" => {
-                // Narrow glass tube with a clearly wider mercury bulb.
-                let tube = egui::Rect::from_min_max(point(-1.8, -8.0), point(1.8, 4.0));
-                p.rect_stroke(tube, egui::Rounding::same(1.8), stroke);
+                // Slim, clean outline; the icon itself has no glow or blur.
+                let thermometer_stroke = egui::Stroke::new(1.3, color);
+                let tube = egui::Rect::from_min_max(point(-1.8, -9.0), point(1.8, 5.0));
+                p.rect_stroke(tube, egui::Rounding::same(1.8), thermometer_stroke);
                 p.line_segment(
-                    [point(0.0, 2.0), point(0.0, -4.5)],
-                    egui::Stroke::new(1.7, color),
+                    [point(0.0, 3.0), point(0.0, -5.5)],
+                    egui::Stroke::new(1.3, color),
                 );
-                p.circle_filled(point(0.0, 6.0), 4.6, color);
+                p.circle_filled(point(0.0, 7.0), 4.6, color);
             }
             "activity" => {
                 p.line_segment([point(-8.0, 7.0), point(-8.0, -7.0)], stroke);
