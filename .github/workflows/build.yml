@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: "Версия релиза, например v0.2.0"
+        description: "Версия релиза, например v0.2.1"
         required: true
-        default: "v0.2.0"
+        default: "v0.2.1"
         type: string
       source_ref:
         description: "Исходная ветка или тег. Для нового релиза оставь main; для пересборки старого выбери его тег."
@@ -44,6 +44,12 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
+      - name: Install .NET for the CPU sensor bridge
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build CPU sensor bridge
+        run: dotnet publish sensor-bridge/SensorBridge.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o sensor-bridge/publish
       - name: Run tests
         run: cargo test --all-targets
       - name: Set application version from release tag
@@ -57,7 +63,9 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item target/x86_64-pc-windows-msvc/release/get-trotting-stop.exe dist/
+          Copy-Item sensor-bridge/publish/GTS-SensorBridge.exe dist/
           Copy-Item README.md dist/
+          Copy-Item THIRD-PARTY-NOTICES.txt dist/
           if (Test-Path LICENSE) { Copy-Item LICENSE dist/ }
           Compress-Archive -Path dist/* -DestinationPath get-trotting-stop-windows-x64.zip -Force
       - name: Upload Windows executable

@@ -22,6 +22,8 @@ pub struct CpuInfo {
     pub model: String,
     /// Number of logical processors visible to this process, not physical cores.
     pub logical_threads: usize,
+    /// Physical cores reported by CPUID when the processor exposes a reliable value.
+    pub physical_cores: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,12 +43,15 @@ pub enum MetricSource {
     WindowsSystemTimes,
     WindowsPowerInformation,
     WindowsPerformanceCounter,
+    LibreHardwareMonitor,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct CpuCapabilities {
     pub frequency_read: bool,
     pub frequency_control: bool,
+    /// Legacy processor performance-state control capability; GTS uses native MHz caps where available.
+    pub performance_state_control: bool,
     pub voltage_read: bool,
     pub voltage_control: bool,
     pub temperature_read: bool,
@@ -72,8 +77,15 @@ pub struct CoreSnapshot {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ControlUnit { Kilohertz, Megahertz }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FrequencyLimits {
+    /// Unit used by the values below. Linux CPUFreq uses kHz; Windows MaxFrequency uses MHz.
+    pub unit: ControlUnit,
+    /// Minimum value in the unit declared above (0 when the backend has no numeric minimum).
     pub min_khz: u64,
+    /// Maximum value in the unit declared above (0 may mean no explicit cap).
     pub max_khz: u64,
     pub hardware_min_khz: u64,
     pub hardware_max_khz: u64,
@@ -121,8 +133,8 @@ pub trait HardwareBackend: Send + Sync {
     fn detect_cpu(&self) -> Result<CpuInfo, HardwareError>;
     fn capabilities(&self) -> Result<CpuCapabilities, HardwareError>;
     fn read_snapshot(&self) -> Result<CpuSnapshot, HardwareError>;
-    /// Read current and hardware-supported CPU frequency limits, in kHz.
+    /// Read current and hardware-supported CPU frequency limits, in the returned ControlUnit.
     fn read_frequency_limits(&self) -> Result<Option<FrequencyLimits>, HardwareError>;
-    /// Apply validated min/max frequency limits. Backends must reject unsupported writes.
+    /// Apply validated frequency limits in the backend's native ControlUnit. Backends reject unsupported writes.
     fn set_frequency_limits(&self, min_khz: u64, max_khz: u64) -> Result<(), HardwareError>;
 }

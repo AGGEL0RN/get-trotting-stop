@@ -19,8 +19,8 @@ impl BackendStatus {
         if !caps.power_limit_read {
             limitations.push("Чтение лимитов мощности пока не поддерживается".to_string());
         }
-        if !caps.frequency_control {
-            limitations.push("Управление частотой не реализовано в этой версии".to_string());
+        if !caps.frequency_control && !caps.performance_state_control {
+            limitations.push("Управление частотой или состоянием производительности недоступно через текущий backend".to_string());
         }
         if !caps.voltage_control {
             limitations.push("Управление напряжением не реализовано в этой версии".to_string());
@@ -32,6 +32,7 @@ impl BackendStatus {
                 || caps.load_read
                 || caps.power_limit_read,
             control_available: caps.frequency_control
+                || caps.performance_state_control
                 || caps.voltage_control
                 || caps.power_limit_control,
             limitations,
