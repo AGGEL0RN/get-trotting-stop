@@ -310,42 +310,60 @@ impl GtsApp {
         }
     }
 
-    fn metric_card(ui: &mut egui::Ui, title: &str, value: String, detail: &str, icon: &str, accent: egui::Color32, time: f32, animate: bool) {
+    fn metric_card(ui: &mut egui::Ui, title: &str, value: String, detail: &str, icon: &str, accent: egui::Color32, gauge: f32, time: f32, animate: bool) {
         let response = egui::Frame::group(ui.style())
-            .fill(egui::Color32::from_rgb(27, 33, 44))
-            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(55, 69, 89)))
+            .fill(egui::Color32::from_rgb(22, 28, 40))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(55, 72, 94)))
             .rounding(egui::Rounding::same(13.0))
             .inner_margin(egui::Margin::same(16.0))
             .show(ui, |ui| {
                 ui.set_min_width(145.0);
                 ui.horizontal(|ui| {
-                    let (icon_rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
-                    Self::draw_ui_icon(ui, icon_rect.center(), icon, accent);
-                    ui.label(egui::RichText::new(title).size(10.0).strong().color(egui::Color32::from_rgb(150, 170, 195)));
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            let (icon_rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+                            Self::draw_ui_icon(ui, icon_rect.center(), icon, accent);
+                            ui.label(egui::RichText::new(title).size(10.0).strong().color(egui::Color32::from_rgb(155, 179, 205)));
+                        });
+                        ui.add_space(8.0);
+                        ui.label(egui::RichText::new(value).monospace().size(24.0).strong().color(egui::Color32::WHITE));
+                        ui.add_space(4.0);
+                        ui.label(egui::RichText::new(detail).size(10.5).color(egui::Color32::from_rgb(145, 160, 180)));
+                    });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let pulse = if animate { 0.55 + 0.45 * (time * 1.8).sin() } else { 0.25 };
-                        ui.painter().circle_filled(ui.cursor().min + egui::vec2(4.0, 7.0), 2.2,
-                            egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), (90.0 + 130.0 * pulse) as u8));
+                        let (r, _) = ui.allocate_exact_size(egui::vec2(58.0, 54.0), egui::Sense::hover());
+                        let p = ui.painter();
+                        let center = egui::pos2(r.center().x, r.bottom() - 5.0);
+                        let radius = 21.0;
+                        let mut track = Vec::with_capacity(25);
+                        let mut fill = Vec::with_capacity(25);
+                        let fraction = gauge.clamp(0.0, 1.0);
+                        for i in 0..=24 {
+                            let t = i as f32 / 24.0;
+                            let angle = std::f32::consts::PI + t * std::f32::consts::PI;
+                            let point = center + egui::vec2(angle.cos(), -angle.sin()) * radius;
+                            track.push(point);
+                            if t <= fraction { fill.push(point); }
+                        }
+                        p.add(egui::Shape::line(track, egui::Stroke::new(4.0, egui::Color32::from_rgb(39, 49, 65))));
+                        if fill.len() > 1 {
+                            if self_glow_placeholder() {}
+                            p.add(egui::Shape::line(fill, egui::Stroke::new(4.0, accent)));
+                        }
+                        p.circle_filled(center, 2.0, accent);
+                        let pulse = if animate { 0.5 + 0.5 * (time * 1.6).sin() } else { 0.25 };
+                        p.circle_stroke(center, radius + 5.0, egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), (12.0 + 18.0 * pulse) as u8)));
                     });
                 });
-                ui.add_space(10.0);
-                ui.label(egui::RichText::new(value).monospace().size(24.0).strong().color(egui::Color32::WHITE));
-                ui.add_space(5.0);
-                ui.label(egui::RichText::new(detail).size(10.5).color(egui::Color32::from_rgb(145, 160, 180)));
             });
         let rect = response.response.rect;
-        ui.painter().rect_stroke(rect, egui::Rounding::same(13.0),
-            egui::Stroke::new(1.0, egui::Color32::from_rgb(66, 86, 112)));
-        ui.painter().rect_stroke(rect.shrink(1.5), egui::Rounding::same(12.0),
-            egui::Stroke::new(0.7, egui::Color32::from_rgba_unmultiplied(110, 165, 220, 32)));
-        ui.painter().line_segment(
-            [egui::pos2(rect.left() + 14.0, rect.top() + 1.0), egui::pos2(rect.right() - 14.0, rect.top() + 1.0)],
-            egui::Stroke::new(2.0, egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 175)),
-        );
+        ui.painter().rect_stroke(rect, egui::Rounding::same(13.0), egui::Stroke::new(1.0, egui::Color32::from_rgb(66, 86, 112)));
+        ui.painter().rect_stroke(rect.shrink(1.5), egui::Rounding::same(12.0), egui::Stroke::new(0.7, egui::Color32::from_rgba_unmultiplied(110, 165, 220, 32)));
+        ui.painter().line_segment([egui::pos2(rect.left() + 14.0, rect.top() + 1.0), egui::pos2(rect.right() - 14.0, rect.top() + 1.0)], egui::Stroke::new(2.0, egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 190)));
+        ui.painter().line_segment([egui::pos2(rect.left() + 16.0, rect.bottom() - 1.0), egui::pos2(rect.right() - 16.0, rect.bottom() - 1.0)], egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 30)));
         if animate {
             let pulse = 0.5 + 0.5 * (time * 1.4).sin();
-            ui.painter().rect_stroke(rect.expand(1.0), egui::Rounding::same(14.0),
-                egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), (8.0 + pulse * 17.0) as u8)));
+            ui.painter().rect_stroke(rect.expand(1.0), egui::Rounding::same(14.0), egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), (10.0 + pulse * 20.0) as u8)));
         }
     }
 
@@ -394,7 +412,7 @@ impl GtsApp {
         let selected = self.page == page;
         let color = if selected { egui::Color32::WHITE } else { egui::Color32::from_rgb(165, 180, 200) };
         let button = egui::Button::new(
-            egui::RichText::new(format!("   {label}"))
+            egui::RichText::new(format!("     {label}"))
                 .size(13.0)
                 .color(if selected { egui::Color32::WHITE } else { egui::Color32::from_rgb(180, 190, 205) }),
         )
@@ -402,7 +420,7 @@ impl GtsApp {
         .rounding(egui::Rounding::same(8.0))
         .min_size(egui::vec2(158.0, 36.0));
         let response = ui.add(button);
-        let icon_center = egui::pos2(response.rect.left() + 19.0, response.rect.center().y);
+        let icon_center = egui::pos2(response.rect.left() + 18.0, response.rect.center().y);
         Self::draw_ui_icon(ui, icon_center, icon, color);
         if response.clicked() {
             if self.page != page { self.page = page; self.page_transition_at = Instant::now(); }
@@ -523,9 +541,9 @@ impl GtsApp {
 
         let metric_time = ui.input(|input| input.time) as f32;
         ui.columns(3, |columns| {
-            Self::metric_card(&mut columns[0], "ЧАСТОТА CPU", frequency, "Эффективная оценка", "gauge", egui::Color32::from_rgb(83, 169, 245), metric_time, self.animations_enabled);
-            Self::metric_card(&mut columns[1], "ЗАГРУЗКА CPU", load, "Общая загрузка", "activity", snapshot.and_then(|s| s.load_percent).map(|v| if v >= 90.0 { egui::Color32::from_rgb(238, 82, 82) } else if v >= 80.0 { egui::Color32::from_rgb(238, 155, 70) } else { egui::Color32::from_rgb(83, 169, 245) }).unwrap_or(egui::Color32::from_rgb(83, 169, 245)), metric_time + 1.1, self.animations_enabled);
-            Self::metric_card(&mut columns[2], "ТЕМПЕРАТУРА", temperature, "Датчик CPU, если доступен", "thermometer", snapshot.and_then(|s| s.temperature_c).map(|v| if v >= 85.0 { egui::Color32::from_rgb(238, 82, 82) } else if v >= 70.0 { egui::Color32::from_rgb(238, 155, 70) } else { egui::Color32::from_rgb(83, 169, 245) }).unwrap_or(egui::Color32::from_rgb(83, 169, 245)), metric_time + 2.2, self.animations_enabled);
+            Self::metric_card(&mut columns[0], "ЧАСТОТА CPU", frequency, "Эффективная оценка", "gauge", egui::Color32::from_rgb(83, 169, 245), snapshot.and_then(|s| s.frequency_mhz).map(|v| v as f32 / 5000.0).unwrap_or(0.0), metric_time, self.animations_enabled);
+            Self::metric_card(&mut columns[1], "ЗАГРУЗКА CPU", load, "Общая загрузка", "activity", snapshot.and_then(|s| s.load_percent).map(|v| if v >= 90.0 { egui::Color32::from_rgb(238, 82, 82) } else if v >= 80.0 { egui::Color32::from_rgb(238, 155, 70) } else { egui::Color32::from_rgb(83, 169, 245) }).unwrap_or(egui::Color32::from_rgb(83, 169, 245)), snapshot.and_then(|s| s.load_percent).unwrap_or(0.0) / 100.0, metric_time + 1.1, self.animations_enabled);
+            Self::metric_card(&mut columns[2], "ТЕМПЕРАТУРА", temperature, "Датчик CPU, если доступен", "thermometer", snapshot.and_then(|s| s.temperature_c).map(|v| if v >= 85.0 { egui::Color32::from_rgb(238, 82, 82) } else if v >= 70.0 { egui::Color32::from_rgb(238, 155, 70) } else { egui::Color32::from_rgb(83, 169, 245) }).unwrap_or(egui::Color32::from_rgb(83, 169, 245)), snapshot.and_then(|s| s.temperature_c).unwrap_or(0.0) / 100.0, metric_time + 2.2, self.animations_enabled);
         });
         ui.add_space(12.0);
         egui::Frame::group(ui.style())
@@ -557,7 +575,7 @@ impl GtsApp {
                 let (rect, _) = ui.allocate_exact_size(desired, egui::Sense::hover());
                 let painter = ui.painter_at(rect);
                 let plot = egui::Rect::from_min_max(
-                    egui::pos2(rect.left() + 34.0, rect.top() + 4.0),
+                    egui::pos2(rect.left() + 48.0, rect.top() + 4.0),
                     egui::pos2(rect.right() - 5.0, rect.bottom() - 4.0),
                 );
                 for (value, label) in [(100.0, "100%"), (50.0, "50%"), (0.0, "0%")] {
