@@ -49,12 +49,56 @@ fn draw_cpu_chip(ui: &mut egui::Ui, time: f32, animate: bool, intensity: f32) {
 }
 
 fn paint_running_border(ui: &egui::Ui, rect: egui::Rect, phase: f32, intensity: f32) {
- let perimeter=2.0*(rect.width()+rect.height());
- let point=|d:f32| { let d=d.rem_euclid(perimeter); if d<rect.width(){egui::pos2(rect.left()+d,rect.top())} else if d<rect.width()+rect.height(){egui::pos2(rect.right(),rect.top()+d-rect.width())} else if d<2.0*rect.width()+rect.height(){egui::pos2(rect.right()-(d-rect.width()-rect.height()),rect.bottom())} else {egui::pos2(rect.left(),rect.bottom()-(d-2.0*rect.width()-rect.height()))} };
- let start=phase*perimeter; let length=perimeter*0.2; let mut pts=Vec::new();
- for i in 0..=20 { pts.push(point(start+length*i as f32/20.0)); }
- let alpha=(intensity*2.2).clamp(35.0,220.0) as u8;
- ui.painter().add(egui::Shape::line(pts,egui::Stroke::new(2.0,egui::Color32::from_rgba_unmultiplied(85,185,255,alpha))));
+    // Follow the same rounded geometry as the navigation button instead of
+    // drawing a sharp rectangular track around its rounded corners.
+    let radius = 8.5_f32.min(rect.width() * 0.25).min(rect.height() * 0.45);
+    let corners = [
+        (egui::pos2(rect.right() - radius, rect.top() + radius), -std::f32::consts::FRAC_PI_2),
+        (egui::pos2(rect.right() - radius, rect.bottom() - radius), 0.0),
+        (egui::pos2(rect.left() + radius, rect.bottom() - radius), std::f32::consts::FRAC_PI_2),
+        (egui::pos2(rect.left() + radius, rect.top() + radius), std::f32::consts::PI),
+    ];
+    let mut path = Vec::with_capacity(52);
+    for (center, start_angle) in corners {
+        for step in 0..=12 {
+            let angle = start_angle + std::f32::consts::FRAC_PI_2 * step as f32 / 12.0;
+            path.push(center + egui::vec2(angle.cos(), angle.sin()) * radius);
+        }
+    }
+    let mut lengths = Vec::with_capacity(path.len());
+    lengths.push(0.0);
+    for i in 1..path.len() {
+        lengths.push(lengths[i - 1] + path[i].distance(path[i - 1]));
+    }
+    let perimeter = *lengths.last().unwrap_or(&1.0);
+    if perimeter <= 0.0 { return; }
+    let point_at = |distance: f32| {
+        let d = distance.rem_euclid(perimeter);
+        let index = lengths.partition_point(|value| *value < d).clamp(1, path.len() - 1);
+        let segment = (lengths[index] - lengths[index - 1]).max(0.001);
+        let t = (d - lengths[index - 1]) / segment;
+        path[index - 1].lerp(path[index], t)
+    };
+    let start = phase * perimeter;
+    let length = perimeter * 0.23;
+    let mut trail = Vec::with_capacity(37);
+    for i in 0..=36 {
+        trail.push(point_at(start + length * i as f32 / 36.0));
+    }
+    let strength = (intensity / 100.0).clamp(0.1, 1.0);
+    let alpha = (55.0 + 150.0 * strength) as u8;
+    let painter = ui.painter();
+    painter.add(egui::Shape::line(
+        trail.clone(),
+        egui::Stroke::new(5.0, egui::Color32::from_rgba_unmultiplied(45, 145, 255, (alpha as f32 * 0.16) as u8)),
+    ));
+    painter.add(egui::Shape::line(
+        trail,
+        egui::Stroke::new(1.8, egui::Color32::from_rgba_unmultiplied(105, 205, 255, alpha)),
+    ));
+    let head = point_at(start + length);
+    painter.circle_filled(head, 5.0, egui::Color32::from_rgba_unmultiplied(55, 165, 255, (alpha as f32 * 0.18) as u8));
+    painter.circle_filled(head, 2.1, egui::Color32::from_rgba_unmultiplied(185, 230, 255, alpha));
 }
 
 
@@ -338,9 +382,20 @@ impl GtsApp {
         if response.clicked() {
             if self.page != page { self.page = page; self.page_transition_at = Instant::now(); }
         }
-        if self.animations_enabled && self.glow_enabled && (selected || response.hovered()) {
-            let phase = (ui.input(|i| i.time) * (0.55 + self.animation_intensity as f64 / 80.0)).fract() as f32;
-            paint_running_border(ui, response.rect.expand(1.5), phase, self.animation_intensity);
+        if self.animations_enabled {
+            let hover_t = ui.ctx().animate_bool(response.id.with("hover_glow"), response.hovered());
+            if hover_t > 0.01 && self.glow_enabled {
+                let glow_alpha = (hover_t * (18.0 + self.animation_intensity * 0.42)) as u8;
+                ui.painter().rect_stroke(
+                    response.rect.expand(2.0 * hover_t),
+                    egui::Rounding::same(9.0),
+                    egui::Stroke::new(1.0 + hover_t, egui::Color32::from_rgba_unmultiplied(75, 165, 255, glow_alpha)),
+                );
+            }
+            if self.glow_enabled && (selected || response.hovered()) {
+                let phase = (ui.input(|i| i.time) * (0.55 + self.animation_intensity as f64 / 80.0)).fract() as f32;
+                paint_running_border(ui, response.rect.expand(1.0), phase, self.animation_intensity);
+            }
         }
     }
 
