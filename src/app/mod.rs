@@ -410,9 +410,6 @@ impl GtsApp {
                     });
                 });
             });
-        status_tooltip(&response.response, title, available,
-            detail,
-            "Показатель сейчас недоступен: системный источник ещё не предоставил значение или датчик не обнаружен.");
         let rect = response.response.rect;
         ui.painter().rect_stroke(rect, egui::Rounding::same(13.0), egui::Stroke::new(1.0, egui::Color32::from_rgb(66, 86, 112)));
         ui.painter().rect_stroke(rect.shrink(1.5), egui::Rounding::same(12.0), egui::Stroke::new(0.7, egui::Color32::from_rgba_unmultiplied(110, 165, 220, 32)));
@@ -1118,7 +1115,11 @@ impl GtsApp {
                     });
                 });
                 ui.add_space(10.0);
-                if ui.button("Проверить обновления сейчас").clicked() {
+                let update_response = ui.button("Проверить обновления сейчас");
+                status_tooltip(&update_response, "Проверка обновлений", true,
+                    "Нажатие проверит наличие новой версии GTS на официальной странице релизов.",
+                    "Проверка обновлений сейчас недоступна.");
+                if update_response.clicked() {
                     self.update_dialog_dismissed = false;
                     self.update_checker.check_now(ui.ctx());
                 }
@@ -1149,7 +1150,10 @@ impl GtsApp {
                 animated_switch(ui, "Бегущая подсветка кнопок и карточек", &mut self.glow_enabled);
                 animated_switch(ui, "Анимированный многослойный фон", &mut self.background_enabled);
                 ui.add_space(6.0);
-                ui.add(egui::Slider::new(&mut self.animation_intensity, 10.0..=100.0).text("Интенсивность эффектов").suffix(" %"));
+                let intensity_response = ui.add(egui::Slider::new(&mut self.animation_intensity, 10.0..=100.0).text("Интенсивность эффектов").suffix(" %"));
+                status_tooltip(&intensity_response, "Интенсивность эффектов", true,
+                    "Регулирует выраженность анимации и подсветки. Текущее значение применяется сразу.",
+                    "Регулировка недоступна.");
             });
 
         ui.add_space(12.0);
@@ -1162,7 +1166,10 @@ impl GtsApp {
                 ui.heading("Мониторинг");
                 ui.label(egui::RichText::new("Частота обновления датчиков и нагрузка интерфейса.").size(11.0).color(egui::Color32::from_rgb(145, 160, 180)));
                 ui.add_space(8.0);
-                ui.add(egui::Slider::new(&mut self.refresh_interval_ms, 100..=5000).step_by(100.0).suffix(" мс").text("Интервал опроса CPU"));
+                let refresh_response = ui.add(egui::Slider::new(&mut self.refresh_interval_ms, 100..=5000).step_by(100.0).suffix(" мс").text("Интервал опроса CPU"));
+                status_tooltip(&refresh_response, "Интервал опроса CPU", true,
+                    "Датчики опрашиваются с выбранным интервалом. Меньшее значение обновляет данные чаще, но повышает активность опроса.",
+                    "Интервал опроса недоступен.");
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("Быстрый опрос").size(10.0).color(egui::Color32::GRAY));
                     ui.add_space(4.0);
