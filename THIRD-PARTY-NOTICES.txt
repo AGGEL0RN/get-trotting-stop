@@ -1,0 +1,12 @@
+Third-party components
+=======================
+
+LibreHardwareMonitorLib
+- Project: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
+- Package: LibreHardwareMonitorLib 0.9.6
+- License: Mozilla Public License 2.0 (MPL-2.0)
+- Source code and license: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
+
+GTS uses LibreHardwareMonitorLib through the optional Windows CPU sensor bridge
+to read CPU temperature sensors. The library is distributed under its own
+license; see the project repository for the complete license text.
