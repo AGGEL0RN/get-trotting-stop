@@ -1,7 +1,7 @@
 using System.Globalization;
 using LibreHardwareMonitor.Hardware;
 
-using var computer = new Computer { IsCpuEnabled = true };
+var computer = new Computer { IsCpuEnabled = true };
 try
 {
     computer.Open();
