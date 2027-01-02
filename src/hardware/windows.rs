@@ -1,4 +1,7 @@
+use std::io::{BufRead, BufReader};
 use std::mem::size_of;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
@@ -104,9 +107,58 @@ fn cpuid_base_frequency_mhz()->u64 {
         if mhz.is_finite() && (100.0..=10_000.0).contains(&mhz) { mhz.round() as u64 } else { 0 }
     })
 }
-pub struct WindowsBackend { previous_times:Mutex<Option<SystemTimes>>,previous_processor_times:Mutex<Vec<ProcessorTimes>>,pdH:Mutex<PdhState> }
+struct SensorBridge {
+    child: Child,
+    receiver: Receiver<Option<f32>>,
+    last_value: Option<f32>,
+}
+
+impl SensorBridge {
+    fn start() -> Option<Self> {
+        let executable = std::env::current_exe().ok()?.parent()?.join("GTS-SensorBridge.exe");
+        if !executable.is_file() {
+            return None;
+        }
+        let mut child = Command::new(executable)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let stdout = child.stdout.take()?;
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let value = line.ok().and_then(|line| {
+                    let raw = line.split('|').next()?.trim().parse::<f32>().ok()?;
+                    (raw.is_finite() && (-10.0..=150.0).contains(&raw)).then_some(raw)
+                });
+                if sender.send(value).is_err() {
+                    break;
+                }
+            }
+        });
+        Some(Self { child, receiver, last_value: None })
+    }
+
+    fn latest(&mut self) -> Option<f32> {
+        while let Ok(value) = self.receiver.try_recv() {
+            self.last_value = value;
+        }
+        self.last_value
+    }
+}
+
+impl Drop for SensorBridge {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+pub struct WindowsBackend { previous_times:Mutex<Option<SystemTimes>>,previous_processor_times:Mutex<Vec<ProcessorTimes>>,pdH:Mutex<PdhState>,sensor_bridge:Mutex<Option<SensorBridge>> }
 impl WindowsBackend {
- pub fn new()->Self{Self{previous_times:Mutex::new(None),previous_processor_times:Mutex::new(Vec::new()),pdH:Mutex::new(PdhState::new())}}
+ pub fn new()->Self{Self{previous_times:Mutex::new(None),previous_processor_times:Mutex::new(Vec::new()),pdH:Mutex::new(PdhState::new()),sensor_bridge:Mutex::new(SensorBridge::start())}}
 
  /// Reads the active Windows maximum-frequency policy in MHz.
  /// A value of zero means that Windows has no explicit frequency cap.
@@ -211,7 +263,9 @@ impl HardwareBackend for WindowsBackend{
  fn detect_cpu(&self)->Result<CpuInfo,HardwareError>{Ok(detect_cpu())}
  fn capabilities(&self)->Result<CpuCapabilities,HardwareError>{
   let frequency_control=matches!(Self::read_max_frequency_policy(),Ok(_));
-  Ok(CpuCapabilities{load_read:true,frequency_read:true,per_core_frequency_read:true,frequency_control,frequency_limits_read:frequency_control,..CpuCapabilities::default()})
+  let temperature_read = self.sensor_bridge.lock().unwrap_or_else(|p| p.into_inner())
+   .as_mut().and_then(SensorBridge::latest).is_some();
+  Ok(CpuCapabilities{load_read:true,frequency_read:true,per_core_frequency_read:true,frequency_control,frequency_limits_read:frequency_control,temperature_read,..CpuCapabilities::default()})
  }
  fn read_frequency_limits(&self)->Result<Option<FrequencyLimits>,HardwareError>{
   let max_mhz=Self::read_max_frequency_policy()?;
@@ -241,6 +295,8 @@ impl HardwareBackend for WindowsBackend{
   let reported=cores.iter().filter_map(|c|c.frequency_mhz).max();
   let frequency=effective.or(reported);
   let source=if effective.is_some(){Some(MetricSource::WindowsPerformanceCounter)}else if reported.is_some(){Some(MetricSource::WindowsPowerInformation)}else{None};
-  Ok(CpuSnapshot{frequency_mhz:frequency,load_percent:load,cores,frequency_source:source,load_source:load.map(|_|MetricSource::WindowsSystemTimes),..CpuSnapshot::default()})
+  let temperature = self.sensor_bridge.lock().unwrap_or_else(|p| p.into_inner())
+      .as_mut().and_then(SensorBridge::latest);
+  Ok(CpuSnapshot{frequency_mhz:frequency,temperature_c:temperature,temperature_source:temperature.map(|_|MetricSource::LibreHardwareMonitor),load_percent:load,cores,frequency_source:source,load_source:load.map(|_|MetricSource::WindowsSystemTimes),..CpuSnapshot::default()})
  }
 }
