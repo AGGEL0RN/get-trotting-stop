@@ -698,7 +698,7 @@ impl GtsApp {
                 ui.label(self.logical_threads.to_string());
                 ui.end_row();
                 ui.label("Частота CPU");
-                ui.label(snapshot.frequency_mhz.map(|v| format!("{v} MHz")).unwrap_or_else(|| "Недоступна".into()));
+                ui.label(egui::RichText::new(snapshot.frequency_mhz.map(|v| format!("{v} MHz")).unwrap_or_else(|| "Недоступна".into())).monospace());
                 ui.end_row();
                 ui.label("Источник частоты");
                 ui.label(match snapshot.frequency_source {
@@ -710,10 +710,17 @@ impl GtsApp {
                 });
                 ui.end_row();
                 ui.label("Загрузка CPU");
-                ui.label(snapshot.load_percent.map(|v| format!("{v:.1}%")).unwrap_or_else(|| "Сбор первого интервала…".into()));
+                ui.label(egui::RichText::new(snapshot.load_percent.map(|v| format!("{v:.1}%")).unwrap_or_else(|| "Сбор первого интервала…".into())).monospace());
                 ui.end_row();
                 ui.label("Температура CPU");
-                ui.label(snapshot.temperature_c.map(|v| format!("{v:.1} °C")).unwrap_or_else(|| "Датчик не обнаружен".into()));
+                ui.label(egui::RichText::new(snapshot.temperature_c.map(|v| format!("{v:.1} °C")).unwrap_or_else(|| "Датчик не обнаружен".into())).monospace());
+                ui.end_row();
+                ui.label("Источник температуры");
+                ui.label(match snapshot.temperature_source {
+                    Some(MetricSource::LibreHardwareMonitor) => "LibreHardwareMonitor CPU sensor",
+                    Some(MetricSource::Hwmon) => "Linux hwmon",
+                    _ => "Не обнаружен",
+                });
                 ui.end_row();
                 ui.label("Минимальная частота");
                 ui.label(self.backend.read_frequency_limits().ok().flatten()
