@@ -35,13 +35,13 @@ pub fn request_elevation() -> bool {
     }
     fn quote_arg(arg: &OsStr) -> String {
         let value = arg.to_string_lossy();
-        if !value.contains([' ', '\t', '"']) { return value.into_owned(); }
+        if !value.chars().any(|ch| ch == ' ' || ch == '\t' || ch == '"') { return value.into_owned(); }
         let mut out = String::from("\"");
         let mut slashes = 0usize;
         for ch in value.chars() {
-            if ch == '\\\\' { slashes += 1; }
+            if ch == '\\' { slashes += 1; }
             else if ch == '"' {
-                out.push_str(&"\\\\".repeat(slashes * 2 + 1));
+                out.push_str(&"\\".repeat(slashes * 2 + 1));
                 out.push('"');
                 slashes = 0;
             } else {
