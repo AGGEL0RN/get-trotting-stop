@@ -3,9 +3,9 @@ use eframe::egui;
 pub fn apply_theme(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
     style.visuals = egui::Visuals::dark();
-    style.visuals.window_fill = egui::Color32::from_rgb(25, 29, 38);
-    style.visuals.panel_fill = egui::Color32::from_rgba_unmultiplied(20, 24, 32, 226);
-    style.visuals.extreme_bg_color = egui::Color32::from_rgb(14, 17, 24);
+    style.visuals.window_fill = egui::Color32::from_rgb(11, 14, 20);
+    style.visuals.panel_fill = egui::Color32::from_rgba_unmultiplied(14, 18, 27, 238);
+    style.visuals.extreme_bg_color = egui::Color32::from_rgb(11, 14, 20);
     style.visuals.faint_bg_color = egui::Color32::from_rgb(29, 34, 44);
     style.visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(30, 36, 47);
     style.visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(35, 43, 56);
@@ -41,18 +41,38 @@ pub fn load_meter(ui: &mut egui::Ui, value: Option<f32>, animate: bool) {
             ui.label(egui::RichText::new(format!("{:.1}%", value * 100.0)).strong().color(egui::Color32::WHITE));
         });
     });
-    let bar = egui::ProgressBar::new(value)
-        .desired_height(9.0)
-        .fill(egui::Color32::from_rgb(70, 165, 225))
-        .animate(animate);
-    ui.add(bar);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 12.0), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, egui::Rounding::same(6.0), egui::Color32::from_rgb(9, 14, 23));
+    painter.rect_stroke(rect, egui::Rounding::same(6.0), egui::Stroke::new(1.0, egui::Color32::from_rgb(35, 48, 65)));
+    let fill_width = rect.width() * value;
+    if fill_width > 0.5 {
+        let filled = egui::Rect::from_min_size(rect.min, egui::vec2(fill_width, rect.height()));
+        painter.rect_filled(filled.expand(2.0), egui::Rounding::same(7.0), egui::Color32::from_rgba_unmultiplied(56, 189, 248, if animate { 34 } else { 18 }));
+        let colors = [egui::Color32::from_rgb(2, 132, 199), egui::Color32::from_rgb(56, 189, 248), egui::Color32::from_rgb(125, 211, 252)];
+        let segments = 36;
+        for i in 0..segments {
+            let a = i as f32 / segments as f32;
+            let b = (i + 1) as f32 / segments as f32;
+            if a >= value { break; }
+            let end = b.min(value);
+            let color_at = |t: f32| {
+                let (left, right, local) = if t < 0.62 { (colors[0], colors[1], t / 0.62) } else { (colors[1], colors[2], (t - 0.62) / 0.38) };
+                let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * local.clamp(0.0, 1.0)) as u8;
+                egui::Color32::from_rgb(mix(left.r(), right.r()), mix(left.g(), right.g()), mix(left.b(), right.b()))
+            };
+            let x0 = rect.left() + rect.width() * a;
+            let x1 = rect.left() + rect.width() * end;
+            painter.rect_filled(egui::Rect::from_min_max(egui::pos2(x0, rect.top()), egui::pos2(x1 + 0.5, rect.bottom())), egui::Rounding::same(5.0), color_at((a + end) * 0.5));
+        }
+    }
 }
 
 /// Paints a layered ambient background with drifting light, fine grid and floating particles.
 pub fn paint_animated_background(ctx: &egui::Context, time: f64, enabled: bool, intensity: f32) {
     let screen = ctx.input(|input| input.screen_rect());
     let painter = ctx.layer_painter(egui::LayerId::background());
-    painter.rect_filled(screen, 0.0, egui::Color32::from_rgb(12, 16, 25));
+    painter.rect_filled(screen, 0.0, egui::Color32::from_rgb(11, 14, 20));
     if !enabled { return; }
 
     let strength = (intensity / 100.0).clamp(0.0, 1.0);
