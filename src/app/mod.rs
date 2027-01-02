@@ -984,6 +984,14 @@ impl GtsApp {
             .inner_margin(egui::Margin::same(16.0))
             .show(ui, |ui| {
                 ui.heading("Запуск и система");
+                if crate::privileges::is_elevated() {
+                    ui.colored_label(egui::Color32::from_rgb(105, 210, 145), "● GTS запущена с правами администратора");
+                    ui.small("Расширенный доступ к аппаратным датчикам и системным интерфейсам разрешён, если их предоставляет драйвер.");
+                } else {
+                    ui.colored_label(egui::Color32::from_rgb(235, 180, 95), "● GTS запущена без повышенных прав");
+                    ui.small("Некоторые аппаратные датчики и системные операции могут быть недоступны. На Windows при следующем запуске можно подтвердить запрос UAC; на Linux для отдельных системных интерфейсов может потребоваться запуск с соответствующими правами.");
+                }
+                ui.add_space(8.0);
                 #[cfg(target_os = "windows")]
                 {
                     let mut desired = self.autostart_enabled;
