@@ -19,92 +19,58 @@ fn animated_switch(ui: &mut egui::Ui, label: &str, value: &mut bool) {
  }); });
 }
 
-fn draw_cpu_chip(ui: &mut egui::Ui, time: f32, animate: bool, load: f32) {
-    // Keep the existing 58x58 footprint and orbital animation; add detail only
-    // inside the chip so the CPU name and card layout remain unchanged.
+fn draw_cpu_chip(ui: &mut egui::Ui, time: f32, animate: bool, _load: f32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(58.0, 58.0), egui::Sense::hover());
     let p = ui.painter();
-    let center = rect.center();
-    let activity = load.clamp(0.0, 1.0);
-    let wave = if animate { 0.5 + 0.5 * (time * (1.25 + activity * 2.0)).sin() } else { 0.35 };
-    let glow = (0.25 + activity * 0.55 + wave * 0.20).clamp(0.0, 1.0);
-    let blue = egui::Color32::from_rgb(105, 195, 255);
+    let snap = |v: f32| (v * 2.0).round() * 0.5;
+    let center = egui::pos2(snap(rect.center().x), snap(rect.center().y));
+    let point = |x: f32, y: f32| egui::pos2(snap(center.x + x), snap(center.y + y));
     let cyan = egui::Color32::from_rgb(56, 189, 248);
 
-    // Existing rotating orbit, preserved.
+    // Even, time-driven orbit. Its radius and brightness never depend on CPU load.
     if animate {
-        let radius = 24.0 + wave * 3.0;
-        p.circle_stroke(center, radius, egui::Stroke::new(1.0,
-            egui::Color32::from_rgba_unmultiplied(85, 170, 255, (18.0 + 45.0 * glow) as u8)));
-        p.circle_stroke(center, radius + 5.0, egui::Stroke::new(1.0,
-            egui::Color32::from_rgba_unmultiplied(80, 145, 225, (10.0 + 25.0 * (1.0 - wave)) as u8)));
+        let radius = 25.0;
+        p.circle_stroke(center, radius, egui::Stroke::new(1.0, egui::Color32::from_rgb(39, 86, 126)));
+        p.circle_stroke(center, 28.0, egui::Stroke::new(1.0, egui::Color32::from_rgb(27, 52, 78)));
         for dot in 0..8 {
             let angle = time * 0.65 + dot as f32 * std::f32::consts::TAU / 8.0;
-            let pos = center + egui::vec2(angle.cos(), angle.sin()) * (radius + 4.0);
-            p.circle_filled(pos, 1.2 + wave * 0.5,
-                egui::Color32::from_rgba_unmultiplied(130, 195, 255, (55.0 + 145.0 * glow) as u8));
+            let pos = point(angle.cos() * radius, angle.sin() * radius);
+            p.circle_filled(pos, 1.4, egui::Color32::from_rgb(130, 195, 255));
         }
     }
 
-    // Dark PCB substrate with bevel and fine perimeter.
     let board = egui::Rect::from_center_size(center, egui::vec2(34.0, 34.0));
-    p.rect_filled(board.expand(1.5), egui::Rounding::same(5.5), egui::Color32::from_rgb(7, 16, 29));
-    p.rect_filled(board, egui::Rounding::same(4.5), egui::Color32::from_rgb(17, 35, 55));
-    p.rect_stroke(board, egui::Rounding::same(4.5), egui::Stroke::new(1.0, egui::Color32::from_rgb(65, 111, 145)));
-    p.line_segment([board.left_top() + egui::vec2(5.0, 1.0), board.right_top() - egui::vec2(5.0, 1.0)],
-        egui::Stroke::new(1.0, egui::Color32::from_rgb(104, 160, 190)));
+    p.rect_filled(board.expand(1.0), egui::Rounding::same(5.0), egui::Color32::from_rgb(5, 13, 24));
+    p.rect_filled(board, egui::Rounding::same(4.0), egui::Color32::from_rgb(17, 35, 55));
+    p.rect_stroke(board, egui::Rounding::same(4.0), egui::Stroke::new(1.0, egui::Color32::from_rgb(65, 111, 145)));
 
-    // Small gold/blue SMD components at the four PCB corners.
-    for (x, y) in [(-12.0, -12.0), (12.0, -12.0), (-12.0, 12.0), (12.0, 12.0)] {
-        let pos = center + egui::vec2(x, y);
-        p.rect_filled(egui::Rect::from_center_size(pos, egui::vec2(3.0, 2.0)),
-            egui::Rounding::same(0.6), egui::Color32::from_rgb(176, 143, 79));
-        p.circle_filled(pos, 0.65, egui::Color32::from_rgb(105, 205, 255));
+    // Identical contacts, mirrored on all four sides with a constant pitch.
+    let contact = egui::Color32::from_rgb(194, 157, 91);
+    for i in 0..5 {
+        let offset = -8.0 + i as f32 * 4.0;
+        p.line_segment([point(offset, -18.0), point(offset, -16.5)], egui::Stroke::new(1.2, contact));
+        p.line_segment([point(offset, 16.5), point(offset, 18.0)], egui::Stroke::new(1.2, contact));
+        p.line_segment([point(-18.0, offset), point(-16.5, offset)], egui::Stroke::new(1.2, contact));
+        p.line_segment([point(16.5, offset), point(18.0, offset)], egui::Stroke::new(1.2, contact));
     }
 
-    // Frequent edge contacts.
-    for i in 0..7 {
-        let offset = -10.0 + i as f32 * 3.3;
-        let gold = egui::Color32::from_rgb(194, 157, 91);
-        p.line_segment([center + egui::vec2(offset, -18.0), center + egui::vec2(offset, -16.2)], egui::Stroke::new(1.1, gold));
-        p.line_segment([center + egui::vec2(offset, 16.2), center + egui::vec2(offset, 18.0)], egui::Stroke::new(1.1, gold));
-        p.line_segment([center + egui::vec2(-18.0, offset), center + egui::vec2(-16.2, offset)], egui::Stroke::new(1.1, gold));
-        p.line_segment([center + egui::vec2(16.2, offset), center + egui::vec2(18.0, offset)], egui::Stroke::new(1.1, gold));
-    }
-
-    // Metallic heat spreader: layered dark steel, bright upper edge and side notches.
     let lid = egui::Rect::from_center_size(center, egui::vec2(25.0, 25.0));
-    p.rect_filled(lid.expand(1.0), egui::Rounding::same(3.2), egui::Color32::from_rgb(8, 15, 24));
-    p.rect_filled(lid, egui::Rounding::same(2.8), egui::Color32::from_rgb(82, 101, 119));
-    p.rect_filled(lid.shrink(1.4), egui::Rounding::same(2.0), egui::Color32::from_rgb(48, 62, 78));
-    p.line_segment([lid.left_top() + egui::vec2(3.0, 1.2), lid.right_top() - egui::vec2(3.0, 1.2)],
-        egui::Stroke::new(1.1, egui::Color32::from_rgb(174, 196, 211)));
-    for x in [-1.0, 1.0] {
-        let notch = egui::Rect::from_center_size(center + egui::vec2(x * 13.0, 0.0), egui::vec2(2.2, 6.0));
-        p.rect_filled(notch, egui::Rounding::same(0.5), egui::Color32::from_rgb(10, 20, 32));
-    }
+    p.rect_filled(lid.expand(1.0), egui::Rounding::same(3.0), egui::Color32::from_rgb(7, 14, 23));
+    p.rect_filled(lid, egui::Rounding::same(3.0), egui::Color32::from_rgb(78, 96, 114));
+    p.rect_filled(lid.shrink(1.5), egui::Rounding::same(2.0), egui::Color32::from_rgb(43, 58, 74));
+    p.rect_stroke(lid, egui::Rounding::same(3.0), egui::Stroke::new(1.0, egui::Color32::from_rgb(161, 185, 204)));
 
-    // Translucent silicon window, circuit traces and a load-reactive luminous die.
-    let die = lid.shrink(5.0);
+    let die = egui::Rect::from_center_size(center, egui::vec2(11.0, 11.0));
     p.rect_filled(die, egui::Rounding::same(1.5), egui::Color32::from_rgb(8, 30, 48));
-    let trace = egui::Color32::from_rgba_unmultiplied(70, 190, 245, (90.0 + glow * 100.0) as u8);
-    for i in 0..4 {
-        let d = -4.5 + i as f32 * 3.0;
-        p.line_segment([egui::pos2(die.left() + 1.0, center.y + d), egui::pos2(center.x - 3.0, center.y + d)], egui::Stroke::new(0.65, trace));
-        p.line_segment([egui::pos2(center.x + 3.0, center.y + d), egui::pos2(die.right() - 1.0, center.y + d),], egui::Stroke::new(0.65, trace));
-        p.line_segment([egui::pos2(center.x + d, die.top() + 1.0), egui::pos2(center.x + d, center.y - 3.0)], egui::Stroke::new(0.65, trace));
-        p.line_segment([egui::pos2(center.x + d, center.y + 3.0), egui::pos2(center.x + d, die.bottom() - 1.0)], egui::Stroke::new(0.65, trace));
+    for offset in [-3.0, 0.0, 3.0] {
+        p.line_segment([point(-5.0, offset), point(-2.5, offset)], egui::Stroke::new(0.7, cyan));
+        p.line_segment([point(2.5, offset), point(5.0, offset)], egui::Stroke::new(0.7, cyan));
+        p.line_segment([point(offset, -5.0), point(offset, -2.5)], egui::Stroke::new(0.7, cyan));
+        p.line_segment([point(offset, 2.5), point(offset, 5.0)], egui::Stroke::new(0.7, cyan));
     }
-    let core = egui::Rect::from_center_size(center, egui::vec2(7.0, 7.0));
-    p.rect_filled(core.expand(3.0), egui::Rounding::same(2.0),
-        egui::Color32::from_rgba_unmultiplied(56, 189, 248, (20.0 + 55.0 * glow) as u8));
-    p.rect_filled(core, egui::Rounding::same(1.2),
-        egui::Color32::from_rgb((35.0 + 25.0 * glow) as u8, (145.0 + 55.0 * glow) as u8, 248));
-    p.rect_stroke(core, egui::Rounding::same(1.2), egui::Stroke::new(0.8, egui::Color32::from_rgb(185, 235, 255)));
-
-    // Gold key marker on the lower-left corner.
-    let marker = vec![center + egui::vec2(-15.0, 15.0), center + egui::vec2(-10.0, 15.0), center + egui::vec2(-15.0, 10.0)];
-    p.add(egui::Shape::convex_polygon(marker, egui::Color32::from_rgb(224, 177, 82), egui::Stroke::NONE));
+    let core = egui::Rect::from_center_size(center, egui::vec2(5.0, 5.0));
+    p.rect_filled(core, egui::Rounding::same(1.0), egui::Color32::from_rgb(56, 189, 248));
+    p.rect_stroke(core, egui::Rounding::same(1.0), egui::Stroke::new(0.8, egui::Color32::from_rgb(190, 235, 255)));
 }
 
 fn paint_running_border(ui: &egui::Ui, rect: egui::Rect, phase: f32, intensity: f32) {
@@ -526,10 +492,11 @@ impl GtsApp {
                 p.circle_filled(center, 1.6, color);
             }
             "thermometer" => {
-                p.line_segment([point(0.0, -7.0), point(0.0, 4.0)], stroke);
+                let tube = egui::Rect::from_min_max(point(-3.0, -8.0), point(3.0, 5.0));
+                p.rect_stroke(tube, egui::Rounding::same(3.0), stroke);
+                p.line_segment([point(0.0, -3.0), point(0.0, 6.0)], stroke);
+                p.circle_filled(point(0.0, 6.0), 3.2, color);
                 p.circle_stroke(point(0.0, 6.0), 3.2, stroke);
-                p.line_segment([point(-2.2, -7.0), point(2.2, -7.0)], stroke);
-                p.line_segment([point(-2.2, -3.0), point(0.0, -3.0)], stroke);
             }
             "activity" => {
                 p.line_segment([point(-8.0, 7.0), point(-8.0, -7.0)], stroke);
@@ -1306,6 +1273,12 @@ impl eframe::App for GtsApp {
             }
         }
 
+        ctx.style_mut(|style| {
+            style.interaction.tooltip_delay = 0.2;
+            style.visuals.window_fill = egui::Color32::from_rgb(22, 27, 38);
+            style.visuals.window_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(42, 52, 71));
+            style.visuals.window_rounding = egui::Rounding::same(8.0);
+        });
         ui::apply_theme(ctx);
         ui::paint_animated_background(ctx, ctx.input(|input| input.time), self.animations_enabled && self.background_enabled, self.animation_intensity);
 
