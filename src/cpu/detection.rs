@@ -9,6 +9,21 @@ fn detect_physical_cores(vendor: &CpuVendor) -> Option<usize> {
         match vendor {
             CpuVendor::Intel => {
                 let max_leaf = std::arch::x86_64::__cpuid(0).eax;
+
+                // Prefer the architectural topology leaf (SMT level / package level).
+                // This avoids interpreting unrelated cache-sharing fields as core counts.
+                if max_leaf >= 0x0B {
+                    let smt = std::arch::x86_64::__cpuid_count(0x0B, 0);
+                    let package = std::arch::x86_64::__cpuid_count(0x0B, 1);
+                    let threads_per_core = (smt.ebx & 0xffff) as usize;
+                    let logical_per_package = (package.ebx & 0xffff) as usize;
+                    if threads_per_core > 0 && logical_per_package > 0 {
+                        let cores = logical_per_package / threads_per_core;
+                        if cores > 0 { return Some(cores); }
+                    }
+                }
+
+                // Fallback: deterministic core count from Intel leaf 4.
                 if max_leaf < 4 { return None; }
                 let cache = std::arch::x86_64::__cpuid_count(4, 0);
                 if cache.eax & 0x1f == 0 { return None; }
@@ -46,6 +61,7 @@ pub fn detect_cpu() -> CpuInfo {
     let logical_threads = std::thread::available_parallelism()
         .map(|count| count.get())
         .unwrap_or(1);
-    let physical_cores = detect_physical_cores(&vendor);
+    let physical_cores = detect_physical_cores(&vendor)
+        .filter(|cores| *cores > 0 && *cores <= logical_threads);
     CpuInfo { vendor, model, logical_threads, physical_cores }
 }
