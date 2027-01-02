@@ -43,6 +43,7 @@ pub enum MetricSource {
     WindowsSystemTimes,
     WindowsPowerInformation,
     WindowsPerformanceCounter,
+    LibreHardwareMonitor,
 }
 
 #[derive(Debug, Clone, Default)]
