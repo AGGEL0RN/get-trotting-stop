@@ -406,7 +406,6 @@ impl GtsApp {
                         }
                         p.add(egui::Shape::line(track, egui::Stroke::new(4.0, egui::Color32::from_rgb(39, 49, 65))));
                         if fill.len() > 1 {
-                            if self_glow_placeholder() {}
                             p.add(egui::Shape::line(fill, egui::Stroke::new(4.0, accent)));
                         }
                         p.circle_filled(center, 2.0, accent);
