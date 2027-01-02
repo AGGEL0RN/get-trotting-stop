@@ -384,6 +384,19 @@ impl GtsApp {
         }
         if self.animations_enabled {
             let hover_t = ui.ctx().animate_bool(response.id.with("hover_glow"), response.hovered());
+            // A slim animated accent grows beneath the item on hover/selection.
+            let accent = if selected { 0.72 } else { hover_t };
+            if accent > 0.01 {
+                let time = ui.input(|i| i.time) as f32;
+                let breathe = if selected { 0.82 + 0.18 * (time * 2.2).sin() } else { 1.0 };
+                let width = response.rect.width() * accent * (0.72 + 0.08 * (time * 1.8).sin());
+                let y = response.rect.bottom() - 2.0;
+                let alpha = (breathe * accent * 145.0).clamp(0.0, 170.0) as u8;
+                ui.painter().line_segment(
+                    [egui::pos2(response.rect.left() + 10.0, y), egui::pos2(response.rect.left() + width, y)],
+                    egui::Stroke::new(1.6, egui::Color32::from_rgba_unmultiplied(100, 195, 255, alpha)),
+                );
+            }
             if hover_t > 0.01 && self.glow_enabled {
                 let glow_alpha = (hover_t * (18.0 + self.animation_intensity * 0.42)) as u8;
                 ui.painter().rect_stroke(
