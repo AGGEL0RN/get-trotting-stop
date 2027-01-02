@@ -1139,7 +1139,7 @@ impl eframe::App for GtsApp {
                 // Ease-out cubic. The actual page content fades in while rising
                 // into place; no full-screen black overlay or abrupt flash.
                 let eased = 1.0 - (1.0 - transition).powi(3);
-                let saved_opacity = ui.opacity();
+                let saved_opacity = 1.0_f32;
                 ui.set_opacity(saved_opacity * eased);
                 ui.add_space(12.0 + (1.0 - eased) * 26.0);
                 match self.page {
