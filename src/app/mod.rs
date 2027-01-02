@@ -310,20 +310,45 @@ impl GtsApp {
         }
     }
 
-    fn metric_card(ui: &mut egui::Ui, title: &str, value: String, detail: &str) {
-        egui::Frame::group(ui.style())
-            .fill(egui::Color32::from_rgb(30, 34, 43))
-            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(49, 56, 69)))
-            .rounding(egui::Rounding::same(10.0))
-            .inner_margin(egui::Margin::same(14.0))
+    fn metric_card(ui: &mut egui::Ui, title: &str, value: String, detail: &str, time: f32, animate: bool) {
+        let response = egui::Frame::group(ui.style())
+            .fill(egui::Color32::from_rgb(27, 33, 44))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(55, 69, 89)))
+            .rounding(egui::Rounding::same(13.0))
+            .inner_margin(egui::Margin::same(16.0))
             .show(ui, |ui| {
                 ui.set_min_width(145.0);
-                ui.label(egui::RichText::new(title).size(12.0).color(egui::Color32::from_rgb(160, 170, 185)));
-                ui.add_space(7.0);
-                ui.label(egui::RichText::new(value).size(23.0).strong().color(egui::Color32::WHITE));
-                ui.add_space(3.0);
-                ui.label(egui::RichText::new(detail).size(11.0).color(egui::Color32::from_rgb(145, 155, 170)));
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(title).size(10.0).strong().color(egui::Color32::from_rgb(150, 170, 195)));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let pulse = if animate { 0.55 + 0.45 * (time * 1.8).sin() } else { 0.25 };
+                        ui.painter().circle_filled(
+                            ui.cursor().min + egui::vec2(4.0, 7.0),
+                            2.2,
+                            egui::Color32::from_rgba_unmultiplied(100, 190, 255, (90.0 + 130.0 * pulse) as u8),
+                        );
+                    });
+                });
+                ui.add_space(10.0);
+                ui.label(egui::RichText::new(value).size(25.0).strong().color(egui::Color32::WHITE));
+                ui.add_space(5.0);
+                ui.label(egui::RichText::new(detail).size(10.5).color(egui::Color32::from_rgb(145, 160, 180)));
             });
+        if animate {
+            let rect = response.response.rect;
+            let phase = (time * 0.16).fract();
+            let x = egui::lerp(rect.left()..=rect.right(), phase);
+            let alpha = (22.0 + 22.0 * (time * 1.4).sin().abs()) as u8;
+            ui.painter().rect_stroke(
+                rect,
+                egui::Rounding::same(13.0),
+                egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(85, 165, 245, alpha)),
+            );
+            ui.painter().line_segment(
+                [egui::pos2(x, rect.top() + 2.0), egui::pos2((x + 24.0).min(rect.right() - 3.0), rect.top() + 2.0)],
+                egui::Stroke::new(2.0, egui::Color32::from_rgba_unmultiplied(125, 205, 255, 115)),
+            );
+        }
     }
 
     fn section_title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
@@ -448,10 +473,11 @@ impl GtsApp {
             .map(|v| ui::smooth_value(ui.ctx(), ui.make_persistent_id("gts-home-temperature"), v, 0.30))
             .map(|v| format!("{v:.1} °C")).unwrap_or_else(|| "Н/Д".into());
 
+        let metric_time = ui.input(|input| input.time) as f32;
         ui.columns(3, |columns| {
-            Self::metric_card(&mut columns[0], "ЧАСТОТА CPU", frequency, "Эффективная оценка, если доступна");
-            Self::metric_card(&mut columns[1], "ЗАГРУЗКА CPU", load, "Общая загрузка процессора");
-            Self::metric_card(&mut columns[2], "ТЕМПЕРАТУРА", temperature, "Если доступен датчик");
+            Self::metric_card(&mut columns[0], "ЧАСТОТА CPU", frequency, "Эффективная оценка", metric_time, self.animations_enabled);
+            Self::metric_card(&mut columns[1], "ЗАГРУЗКА CPU", load, "Общая загрузка", metric_time + 1.1, self.animations_enabled);
+            Self::metric_card(&mut columns[2], "ТЕМПЕРАТУРА", temperature, "Аппаратный датчик", metric_time + 2.2, self.animations_enabled);
         });
         ui.add_space(12.0);
         egui::Frame::group(ui.style())
@@ -873,43 +899,111 @@ impl GtsApp {
     }
 
     fn show_settings(&mut self, ui: &mut egui::Ui) {
-        Self::section_title(ui, "Настройки", "Параметры приложения Get Trotting Stop");
-        ui.label(format!("Версия приложения: {}", env!("CARGO_PKG_VERSION")));
-        ui.label(format!("Операционная система: {}", std::env::consts::OS));
-        ui.add_space(8.0);
-        if ui.button("Проверить обновления сейчас").clicked() {
-            self.update_dialog_dismissed = false;
-            self.update_checker.check_now(ui.ctx());
-        }
-        if let Some(info) = self.update_checker.info() {
-            ui.colored_label(egui::Color32::LIGHT_GREEN, format!("Доступна версия {}", info.version));
-            ui.hyperlink_to("Открыть страницу загрузки", &info.release_url);
-        } else if self.update_checker.error().is_none() {
-            ui.small("Проверка обновлений выполняется автоматически при запуске.");
-        }
-        animated_switch(ui, "Плавные анимации интерфейса", &mut self.animations_enabled);
-        animated_switch(ui, "Бегущая подсветка кнопок", &mut self.glow_enabled);
-        animated_switch(ui, "Анимированный мягкий фон", &mut self.background_enabled);
-        ui.add(egui::Slider::new(&mut self.animation_intensity, 10.0..=100.0).text("Интенсивность анимации").suffix(" %"));
-        ui.add_space(8.0);
-        ui.add(egui::Slider::new(&mut self.refresh_interval_ms, 100..=5000).step_by(100.0).suffix(" мс").text("Интервал мониторинга"));
-        ui.label("Допустимый интервал: от 100 мс до 5 секунд. Более частый опрос может немного увеличить нагрузку.");
-        ui.add_space(14.0);
-        #[cfg(target_os = "windows")]
-        {
-            let mut desired = self.autostart_enabled;
-            animated_switch(ui, "Запускать GTS вместе с Windows", &mut desired);
-            if desired != self.autostart_enabled {
-                match set_windows_autostart(desired) {
-                    Ok(()) => self.autostart_enabled = desired,
-                    Err(error) => self.control_status = Some(format!("Не удалось изменить автозапуск: {error}")),
+        Self::section_title(ui, "Настройки", "Персонализация GTS, поведение мониторинга и обновления");
+
+        egui::Frame::group(ui.style())
+            .fill(egui::Color32::from_rgb(27, 34, 46))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(56, 76, 102)))
+            .rounding(egui::Rounding::same(13.0))
+            .inner_margin(egui::Margin::same(16.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new("GET TROTTING STOP").size(10.0).strong().color(egui::Color32::from_rgb(115, 180, 245)));
+                        ui.label(egui::RichText::new(format!("Версия {}", env!("CARGO_PKG_VERSION"))).size(20.0).strong());
+                        ui.label(egui::RichText::new(format!("Система: {} • Архитектура: {}", std::env::consts::OS, std::env::consts::ARCH)).size(11.0).color(egui::Color32::from_rgb(155, 170, 190)));
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let pulse = 0.5 + 0.5 * (ui.input(|i| i.time) as f32 * 2.0).sin();
+                        ui.colored_label(
+                            egui::Color32::from_rgb(105, (175.0 + pulse * 45.0) as u8, 150),
+                            "● ONLINE",
+                        );
+                    });
+                });
+                ui.add_space(10.0);
+                if ui.button("Проверить обновления сейчас").clicked() {
+                    self.update_dialog_dismissed = false;
+                    self.update_checker.check_now(ui.ctx());
                 }
-            }
-        }
-        #[cfg(not(target_os = "windows"))]
-        ui.label("Автозапуск доступен в этой сборке только для Windows.");
-        ui.label("Отключите анимации, если предпочитаете статичный интерфейс или хотите сократить лишние перерисовки.");
-        ui.label("Мониторинг работает в режиме чтения. Изменение ограничений CPU доступно отдельно и только там, где его поддерживает системный интерфейс.");
+                if let Some(info) = self.update_checker.info() {
+                    ui.colored_label(egui::Color32::LIGHT_GREEN, format!("Доступна версия {}", info.version));
+                    ui.hyperlink_to("Открыть страницу загрузки", &info.release_url);
+                } else if self.update_checker.error().is_none() {
+                    ui.small("Автоматическая проверка обновлений при запуске включена.");
+                }
+            });
+
+        ui.add_space(12.0);
+        egui::Frame::group(ui.style())
+            .fill(egui::Color32::from_rgb(25, 31, 42))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(49, 66, 88)))
+            .rounding(egui::Rounding::same(13.0))
+            .inner_margin(egui::Margin::same(16.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.heading("Визуальные эффекты");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(egui::RichText::new("LIVE UI").size(9.0).strong().color(egui::Color32::from_rgb(105, 185, 255)));
+                    });
+                });
+                ui.label(egui::RichText::new("Настрой анимацию переходов, подсветку элементов и динамический фон.").size(11.0).color(egui::Color32::from_rgb(145, 160, 180)));
+                ui.add_space(8.0);
+                animated_switch(ui, "Плавные анимации интерфейса", &mut self.animations_enabled);
+                animated_switch(ui, "Бегущая подсветка кнопок и карточек", &mut self.glow_enabled);
+                animated_switch(ui, "Анимированный многослойный фон", &mut self.background_enabled);
+                ui.add_space(6.0);
+                ui.add(egui::Slider::new(&mut self.animation_intensity, 10.0..=100.0).text("Интенсивность эффектов").suffix(" %"));
+            });
+
+        ui.add_space(12.0);
+        egui::Frame::group(ui.style())
+            .fill(egui::Color32::from_rgb(25, 31, 42))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(49, 66, 88)))
+            .rounding(egui::Rounding::same(13.0))
+            .inner_margin(egui::Margin::same(16.0))
+            .show(ui, |ui| {
+                ui.heading("Мониторинг");
+                ui.label(egui::RichText::new("Частота обновления датчиков и нагрузка интерфейса.").size(11.0).color(egui::Color32::from_rgb(145, 160, 180)));
+                ui.add_space(8.0);
+                ui.add(egui::Slider::new(&mut self.refresh_interval_ms, 100..=5000).step_by(100.0).suffix(" мс").text("Интервал опроса CPU"));
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("Быстрый опрос").size(10.0).color(egui::Color32::GRAY));
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new("100 мс").strong());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(egui::RichText::new("5 секунд").strong());
+                        ui.label(egui::RichText::new("Редкий опрос").size(10.0).color(egui::Color32::GRAY));
+                    });
+                });
+                ui.small("Более частый опрос быстрее обновляет показатели, но может немного увеличить нагрузку.");
+            });
+
+        ui.add_space(12.0);
+        egui::Frame::group(ui.style())
+            .fill(egui::Color32::from_rgb(25, 31, 42))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(49, 66, 88)))
+            .rounding(egui::Rounding::same(13.0))
+            .inner_margin(egui::Margin::same(16.0))
+            .show(ui, |ui| {
+                ui.heading("Запуск и система");
+                #[cfg(target_os = "windows")]
+                {
+                    let mut desired = self.autostart_enabled;
+                    animated_switch(ui, "Запускать GTS вместе с Windows", &mut desired);
+                    if desired != self.autostart_enabled {
+                        match set_windows_autostart(desired) {
+                            Ok(()) => self.autostart_enabled = desired,
+                            Err(error) => self.control_status = Some(format!("Не удалось изменить автозапуск: {error}")),
+                        }
+                    }
+                }
+                #[cfg(not(target_os = "windows"))]
+                ui.label("Автозапуск доступен в этой сборке только для Windows.");
+                ui.separator();
+                ui.label("Мониторинг работает в режиме чтения. Управление ограничениями CPU выполняется отдельно и только через доступные системные интерфейсы.");
+                ui.label("Температура отображается только при наличии подтверждённого источника датчика.");
+            });
     }
 
     fn show_update_dialog(&mut self, ctx: &egui::Context, info: &UpdateInfo) {
@@ -1039,7 +1133,15 @@ impl eframe::App for GtsApp {
 
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.add_space(12.0);
+                let transition = if self.animations_enabled {
+                    (self.page_transition_at.elapsed().as_secs_f32() / 0.42).clamp(0.0, 1.0)
+                } else { 1.0 };
+                // Ease-out cubic. The actual page content fades in while rising
+                // into place; no full-screen black overlay or abrupt flash.
+                let eased = 1.0 - (1.0 - transition).powi(3);
+                let saved_opacity = ui.opacity();
+                ui.set_opacity(saved_opacity * eased);
+                ui.add_space(12.0 + (1.0 - eased) * 26.0);
                 match self.page {
                     Page::Home => self.show_home(ui),
                     Page::Monitoring => self.show_monitoring(ui),
@@ -1055,49 +1157,12 @@ impl eframe::App for GtsApp {
                     ui.add_space(8.0);
                     ui.small(format!("Проверка обновлений: {error}"));
                 }
+                ui.set_opacity(saved_opacity);
+                if self.animations_enabled && transition < 1.0 {
+                    ctx.request_repaint();
+                }
             });
         });
-
-        if self.animations_enabled {
-            // A short, symmetric cross-fade: the page dims toward the midpoint
-            // and then clears, instead of abruptly starting at full opacity.
-            const TRANSITION_SECONDS: f32 = 0.30;
-            let elapsed = self.page_transition_at.elapsed().as_secs_f32();
-            if elapsed < TRANSITION_SECONDS {
-                let progress = (elapsed / TRANSITION_SECONDS).clamp(0.0, 1.0);
-                let eased = progress * progress * (3.0 - 2.0 * progress);
-                let fade = if progress < 0.5 { eased * 2.0 } else { (1.0 - eased) * 2.0 };
-                let strength = fade.clamp(0.0, 1.0);
-                let screen = ctx.input(|input| input.screen_rect());
-                let painter = ctx.layer_painter(egui::LayerId::new(
-                    egui::Order::Foreground,
-                    egui::Id::new("gts-page-transition"),
-                ));
-                painter.rect_filled(
-                    screen,
-                    0.0,
-                    egui::Color32::from_black_alpha((strength * 42.0) as u8),
-                );
-                // A subtle moving highlight gives the transition a direction
-                // without shifting the layout or making controls jump.
-                let sweep_x = egui::lerp(
-                    screen.left()..=screen.right(),
-                    (progress * 1.12 - 0.06).clamp(0.0, 1.0),
-                );
-                let sweep_alpha = (strength * self.animation_intensity * 0.55) as u8;
-                painter.line_segment(
-                    [
-                        egui::pos2(sweep_x, screen.top()),
-                        egui::pos2(sweep_x, screen.bottom()),
-                    ],
-                    egui::Stroke::new(
-                        1.5,
-                        egui::Color32::from_rgba_unmultiplied(100, 185, 255, sweep_alpha),
-                    ),
-                );
-                ctx.request_repaint();
-            }
-        }
 
         if let Some(info) = self.update_checker.info() {
             if !self.update_dialog_dismissed {
