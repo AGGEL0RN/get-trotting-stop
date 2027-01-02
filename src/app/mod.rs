@@ -334,21 +334,18 @@ impl GtsApp {
                 ui.add_space(5.0);
                 ui.label(egui::RichText::new(detail).size(10.5).color(egui::Color32::from_rgb(145, 160, 180)));
             });
-        if animate {
-            let rect = response.response.rect;
-            let phase = (time * 0.16).fract();
-            let x = egui::lerp(rect.left()..=rect.right(), phase);
-            let alpha = (22.0 + 22.0 * (time * 1.4).sin().abs()) as u8;
-            ui.painter().rect_stroke(
-                rect,
-                egui::Rounding::same(13.0),
-                egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(85, 165, 245, alpha)),
-            );
-            ui.painter().line_segment(
-                [egui::pos2(x, rect.top() + 2.0), egui::pos2((x + 24.0).min(rect.right() - 3.0), rect.top() + 2.0)],
-                egui::Stroke::new(2.0, egui::Color32::from_rgba_unmultiplied(125, 205, 255, 115)),
-            );
-        }
+        // Static layered outline: no moving accent strip across metric cards.
+        let rect = response.response.rect;
+        ui.painter().rect_stroke(
+            rect,
+            egui::Rounding::same(13.0),
+            egui::Stroke::new(1.0, egui::Color32::from_rgb(66, 86, 112)),
+        );
+        ui.painter().rect_stroke(
+            rect.shrink(1.5),
+            egui::Rounding::same(12.0),
+            egui::Stroke::new(0.7, egui::Color32::from_rgba_unmultiplied(110, 165, 220, 32)),
+        );
     }
 
     fn section_title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
