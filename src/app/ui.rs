@@ -16,7 +16,13 @@ pub fn apply_theme(ctx: &egui::Context) {
     style.visuals.widgets.active.rounding = egui::Rounding::same(8.0);
     style.visuals.selection.bg_fill = egui::Color32::from_rgb(45, 112, 177);
     style.interaction.selectable_labels = false;
-    style.visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(53, 65, 82));
+    style.visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(68, 82, 105));
+    style.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.4, egui::Color32::from_rgb(105, 177, 235));
+    style.visuals.widgets.active.bg_stroke = egui::Stroke::new(1.6, egui::Color32::from_rgb(130, 205, 255));
+    style.visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(48, 59, 77));
+    style.visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(205, 216, 232));
+    style.visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.1, egui::Color32::WHITE);
+    style.visuals.widgets.active.fg_stroke = egui::Stroke::new(1.1, egui::Color32::WHITE);
     style.visuals.hyperlink_color = egui::Color32::from_rgb(105, 183, 255);
     style.spacing.item_spacing = egui::vec2(9.0, 9.0);
     style.spacing.button_padding = egui::vec2(12.0, 7.0);
