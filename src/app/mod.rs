@@ -477,9 +477,6 @@ impl GtsApp {
         .rounding(egui::Rounding::same(8.0))
         .min_size(egui::vec2(158.0, 36.0));
         let response = ui.add(button);
-        status_tooltip(&response, label, selected,
-            "Этот раздел открыт. Нажатие обновит его содержимое и оставит текущую страницу активной.",
-            "Раздел доступен. Нажми, чтобы открыть соответствующие инструменты и показатели.");
         let icon_center = egui::pos2(response.rect.left() + 18.0, response.rect.center().y);
         Self::draw_ui_icon(ui, icon_center, icon, color);
         if response.clicked() {
@@ -528,11 +525,14 @@ impl GtsApp {
                 p.circle_filled(center, 1.6, color);
             }
             "thermometer" => {
-                let tube = egui::Rect::from_min_max(point(-3.0, -8.0), point(3.0, 5.0));
-                p.rect_stroke(tube, egui::Rounding::same(3.0), stroke);
-                p.line_segment([point(0.0, -3.0), point(0.0, 6.0)], stroke);
-                p.circle_filled(point(0.0, 6.0), 3.2, color);
-                p.circle_stroke(point(0.0, 6.0), 3.2, stroke);
+                // Narrow glass tube with a clearly wider mercury bulb.
+                let tube = egui::Rect::from_min_max(point(-1.8, -8.0), point(1.8, 4.0));
+                p.rect_stroke(tube, egui::Rounding::same(1.8), stroke);
+                p.line_segment(
+                    [point(0.0, 2.0), point(0.0, -4.5)],
+                    egui::Stroke::new(1.7, color),
+                );
+                p.circle_filled(point(0.0, 6.0), 4.6, color);
             }
             "activity" => {
                 p.line_segment([point(-8.0, 7.0), point(-8.0, -7.0)], stroke);
