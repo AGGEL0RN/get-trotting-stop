@@ -1059,11 +1059,42 @@ impl eframe::App for GtsApp {
         });
 
         if self.animations_enabled {
-            let elapsed = self.page_transition_at.elapsed();
-            if elapsed < Duration::from_millis(220) {
-                let alpha = (1.0 - elapsed.as_secs_f32() / 0.22).clamp(0.0, 1.0);
-                let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("gts-page-transition")));
-                painter.rect_filled(ctx.input(|input| input.screen_rect()), 0.0, egui::Color32::from_black_alpha((alpha * 55.0) as u8));
+            // A short, symmetric cross-fade: the page dims toward the midpoint
+            // and then clears, instead of abruptly starting at full opacity.
+            const TRANSITION_SECONDS: f32 = 0.30;
+            let elapsed = self.page_transition_at.elapsed().as_secs_f32();
+            if elapsed < TRANSITION_SECONDS {
+                let progress = (elapsed / TRANSITION_SECONDS).clamp(0.0, 1.0);
+                let eased = progress * progress * (3.0 - 2.0 * progress);
+                let fade = if progress < 0.5 { eased * 2.0 } else { (1.0 - eased) * 2.0 };
+                let strength = fade.clamp(0.0, 1.0);
+                let screen = ctx.input(|input| input.screen_rect());
+                let painter = ctx.layer_painter(egui::LayerId::new(
+                    egui::Order::Foreground,
+                    egui::Id::new("gts-page-transition"),
+                ));
+                painter.rect_filled(
+                    screen,
+                    0.0,
+                    egui::Color32::from_black_alpha((strength * 42.0) as u8),
+                );
+                // A subtle moving highlight gives the transition a direction
+                // without shifting the layout or making controls jump.
+                let sweep_x = egui::lerp(
+                    screen.left()..=screen.right(),
+                    (progress * 1.12 - 0.06).clamp(0.0, 1.0),
+                );
+                let sweep_alpha = (strength * self.animation_intensity * 0.55) as u8;
+                painter.line_segment(
+                    [
+                        egui::pos2(sweep_x, screen.top()),
+                        egui::pos2(sweep_x, screen.bottom()),
+                    ],
+                    egui::Stroke::new(
+                        1.5,
+                        egui::Color32::from_rgba_unmultiplied(100, 185, 255, sweep_alpha),
+                    ),
+                );
                 ctx.request_repaint();
             }
         }
