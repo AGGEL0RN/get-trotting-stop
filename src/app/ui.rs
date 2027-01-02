@@ -123,6 +123,38 @@ pub fn paint_animated_background(ctx: &egui::Context, time: f64, enabled: bool, 
         painter.add(egui::Shape::line(points, egui::Stroke::new(1.0,
             egui::Color32::from_rgba_unmultiplied(85, 155, 225, alpha))));
     }
+
+    // Moving orbit sparks: each dot has a short fading tail.
+    for i in 0..6 {
+        let direction = if i % 2 == 0 { 1.0 } else { -1.0 };
+        let radius_x = base * (0.19 + (i % 3) as f32 * 0.105);
+        let radius_y = radius_x * 0.48;
+        let angle = t * (0.12 + (i % 3) as f32 * 0.035) * direction
+            + i as f32 * std::f32::consts::TAU / 6.0;
+        let pos = egui::pos2(center.x + angle.cos() * radius_x, center.y + angle.sin() * radius_y);
+        let tail_angle = angle - direction * 0.12;
+        let tail = egui::pos2(
+            center.x + tail_angle.cos() * radius_x,
+            center.y + tail_angle.sin() * radius_y,
+        );
+        let alpha = (22.0 + 85.0 * strength * (0.5 + 0.5 * (t + i as f32).sin())) as u8;
+        painter.line_segment(
+            [tail, pos],
+            egui::Stroke::new(1.4, egui::Color32::from_rgba_unmultiplied(95, 185, 255, alpha / 2)),
+        );
+        painter.circle_filled(
+            pos,
+            1.4 + strength * 1.1,
+            egui::Color32::from_rgba_unmultiplied(170, 220, 255, alpha),
+        );
+    }
+
+    // A very subtle scanning line moves through the background.
+    let scan_y = screen.top() + (t * 13.0).rem_euclid(height.max(1.0));
+    painter.line_segment(
+        [egui::pos2(screen.left(), scan_y), egui::pos2(screen.right(), scan_y)],
+        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(95, 165, 235, (3.0 + 8.0 * strength) as u8)),
+    );
 }
 /// Returns a visually smoothed value without changing the underlying sensor sample.
 pub fn smooth_value(ctx: &egui::Context, id: egui::Id, target: f32, seconds: f32) -> f32 {
