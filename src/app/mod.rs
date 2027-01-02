@@ -364,6 +364,7 @@ impl GtsApp {
     }
 
     fn metric_card(ui: &mut egui::Ui, title: &str, value: String, detail: &str, icon: &str, accent: egui::Color32, gauge: f32, time: f32, animate: bool) {
+        let available = value != "Н/Д" && value != "Сбор данных…";
         let response = egui::Frame::group(ui.style())
             .fill(egui::Color32::from_rgb(22, 28, 40))
             .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(55, 72, 94)))
@@ -408,7 +409,6 @@ impl GtsApp {
                     });
                 });
             });
-        let available = value != "Н/Д" && value != "Сбор данных…";
         status_tooltip(&response.response, title, available,
             detail,
             "Показатель сейчас недоступен: системный источник ещё не предоставил значение или датчик не обнаружен.");
